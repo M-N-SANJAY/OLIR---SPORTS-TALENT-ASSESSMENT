@@ -22,3 +22,15 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Environment secrets (never commit keys)
+.env
+.env.*
+!.env.example
+
+# Self-hosted MediaPipe binaries (populated via npm run setup:mediapipe)
+public/mediapipe/
+
+# Local consented evaluation videos & benchmark dumps
+local_eval/
+coverage/
