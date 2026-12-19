@@ -1,7 +1,7 @@
 # ஒளிர் (OLIR) — Conversation & Phase Handoff Record
 
-**Last Updated:** 2026-12-19 (Phase C Real-World Validation, Fair Depth Judging, Evidence Accuracy & Timeline Preview)  
-**Current Phase:** `Phase 1C Squat Assessment Finalisation Complete (Pending Physical Laptop/Android Demo Rehearsal)`  
+**Last Updated:** 2026-12-19 (Next-Phase Architecture Audit & Phase 1 Baseline Checkpoint)  
+**Current Phase:** `Phase 1 Baseline Checkpoint Complete (Verified Squat Baseline e9c1b18 Preserved — Awaiting Phase 2 Shared Architecture Contract Approval)`  
 **Canonical Workspace:** `C:\dev\olir`  
 **Workflow Mode:** One active developer, strictly sequential, zero parallel agents/subagents/swarms/worktrees.  
 **Official Brand & Typography:** **ஒளிர்** (Tamil) / **OLIR** (English/Latin) · **Anek Tamil Variable** (`@fontsource-variable/anek-tamil@5.3.1`) & **Anek Latin Variable** (`@fontsource-variable/anek-latin@5.3.1`), bundled locally via Vite for offline rendering.  
@@ -27,10 +27,16 @@
     - Audited real Case B (`VID-20261219-WA0006.mp4`, `576×1024` portrait `9:16`, WhatsApp VFR `20↔60 FPS`, 7 attempts): fixed scale-mismatched `spanFilter` (`OneEuroFilter(1.4, 24.0)` + `worldSpanFilter(1.4, 6.0)` + `shinFilter(0.9, 0.5)`), added capped `<= 0.035` gravity-aligned 3D `worldLandmarks` perspective compensation (keeping official `squatProtocol.ts` thresholds untouched), fixed premature mid-descent `BOTH→L` shallow reversal dwell, made ankle drift cycle-relative (`startAnkleY`), tightened `isBelowParallel` (`&&`) and `isHalf`, added 3-zone `DepthQuality` (`CLEAR_PASS` / `BORDERLINE_PARALLEL` / `BORDERLINE_SHALLOW` / `CLEAR_SHALLOW`), unlagged physical `maxDepthTimestampMs` (including quarter-squat knee-angle tolerance), distinct fault timestamps (`ASCENT_REVERSAL_PEAK`, `DEPTH_ABOVE_PARALLEL_BOUNDARY`, `POSTURE_OR_FOOT_DRIFT_ONSET`, `TRACKING_LOSS_ONSET`), and compact anonymous pose joint overlay coordinates (`zero pixels persisted`).
     - Upgraded `RepEvidencePreview.tsx` with toggleable skeleton + calibrated depth reference line overlay (keeping all 4 seek buttons), and upgraded `RepTimelineSvg.tsx` with separated `pinnedSeq` vs laptop mouse hover, `>= 48 px` touch hit targets, and viewport-clamped floating compact preview card (mobile `360 px` safe + dismiss `×` + `Escape`).
     - Added anonymised Case B fixture `tests/fixtures/portraitBorderlineSevenSquatsVfr.json` (`1209` sparse 9-joint numeric frames, zero pixels/MP4) verifying identical 7/7 attempt outcomes across `15`, `30`, and `60 FPS`, and added 45-scenario `tests/phaseCFinalValidation.test.ts`.
-- **Current blocker:** None for code. Rehearse live webcam + Case A/B browser uploads on `i3-10110U` and verify Android touch preview before the Sunday demo slot.
+  - Milestone 10 (Next-Phase Architecture Audit & Phase 1 Baseline Checkpoint):
+    - Verified immutable squat baseline commit `e9c1b18e74ee7815c6bfc308e67556b062886178` (`e9c1b18`) and annotated tag `squat-stable-e9c1b18` (`4b8c3bc1e2c77d30a1aaf155ca842210c511fb2e`) present both locally and on `origin` (`https://github.com/M-N-SANJAY/OLIR---SPORTS-TALENT-ASSESSMENT`).
+    - Synced verified automated test count (`7 test files, 76/76 passed`) and lint/build status (`oxlint` 40 files, 0 warnings/0 errors; `tsc -b && vite build` exit 0).
+    - Recorded measured production bundle and asset-size baseline (Raw, Gzip, Brotli), identifying `51,647,769 B` (`51.65 MB`) of unused MediaPipe WASM files (`mask_tracker_wasm_*` and `vision_wasm_module_internal.*`) plus `5,031 B` unused `icons.svg` (`51,652,800 B` / `71.4%` of `dist/` total on disk) vs `20,708,354 B` (`20.71 MB` raw / `9.25 MB` Gzip / `7.67 MB` Brotli) actually loaded at runtime.
+    - Recorded the approved 12-phase sequential next-phase plan (Shared Exercise Contract → Minimal Android PWA → Sit-ups → Vertical Jump → Short-Run Feasibility Gate → Bundle Optimisation → Full UI/UX → Sarvam Audio → Rehearsal) with strictly non-destructive Git rollback rules (no `git reset --hard` for routine rollbacks).
+- **Current blocker:** None for code. Awaiting explicit user approval before starting Phase 2 (Shared Architecture Contract).
 - **Next highest-value task:**
-  1. Run `npm run build && npm run preview` → open `http://localhost:4173` on this `i3-10110U` laptop, test live webcam squats (valid, half, quarter, bottom bounce, dim lighting, bystander, walk-out-of-frame, permission denied/retry, tab refresh), record real measured FPS / `meanInferenceMs` / `p95InferenceMs` / FAR / FRR from the telemetry drawer & exported JSON, and report any miscounted clip for targeted FSM tuning.
-  2. Optionally run `$env:SARVAM_API_KEY="..."; npm run generate:audio` locally (never paste the key into Antigravity) to populate `public/audio/{en,ta}/*.mp3`.
+  1. Wait for explicit approval to start **Phase 2 (Shared Architecture Contract — Thin Squat Adapter)** without altering verified squat thresholds, judgement logic, or existing tests.
+  2. In parallel outside code changes (manual QA), run `npm run build && npm run preview` → open `http://localhost:4173` on this `i3-10110U` laptop (and physical Android Chrome via `adb reverse`), record real measured FPS / `meanInferenceMs` / `p95InferenceMs` / FAR / FRR from the telemetry drawer & exported JSON.
+  3. Optionally run `$env:SARVAM_API_KEY="..."; npm run generate:audio` locally (never paste the key into Antigravity) to populate `public/audio/{en,ta}/*.mp3`.
 - **Deferred features (preserved in `docs/REQUIREMENTS_TRACEABILITY.md`):** Rule-based sports recommendations UI (stretch), Vertical Jump, Sit-ups, Short Run, Cloud Neon DB/sync, Leaderboards, Trainer review workflow, `vite-plugin-pwa` offline precache worker (optional next step once live squat validation is confirmed).
 - **Known limitations:**
   - Single real frontal 15-FPS clip (`frontalSixSquats15fps.json`) is validated as `6/6` accepted under unmodified depth thresholds, **not** yet benchmarked across diverse athletes, clothing, lighting, diagonal/side real videos, or live Android Chrome — do not claim general real-world accuracy from synthetic tests plus one clip.
@@ -41,10 +47,59 @@
 
 ## 2. Automated Verification Log (Latest Run)
 
-- `npm run lint` (`oxlint`): **0 warnings and 0 errors** (39 files, 116 rules).
+- `npm run lint` (`oxlint`): **0 warnings and 0 errors** (40 files, 116 rules).
 - `npx tsc -b --noEmit` (via `npm run build`): **exit 0**.
-- `npm test` (`vitest run`): **6 test files, 65/65 passed** (`tests/phaseBJudgingAndEvidence.test.ts` adds 15 tests covering the anonymised 15-FPS real-clip fixture `6/6`, bottom angle jitter, deep-flexion leg lock, genuine incomplete ascent + re-arm, fast/slow/glitch duration policy, quarter squat, 15 vs 30 FPS equivalence, VFR duplicate suppression, 16:9/4:3 viewpoint classification, evidence ordering & storage normalization, legacy session rendering, ephemeral video preview controller, cancellation, and EN/TA parity + `MM:SS.mmm`).
-- `npm run build` (`tsc -b && vite build`): **built in 690 ms**; `dist/` secret scan (`SARVAM_API_KEY|VITE_SARVAM|api-subscription-key`): **CLEAN**; zero athlete media/MP4 files in repo.
+- `npm test` (`vitest run`): **7 test files, 76/76 passed** (verified suite breakdown):
+  - `tests/uploadedVideoAnalysis.test.ts` (`19` tests)
+  - `tests/phaseBJudgingAndEvidence.test.ts` (`15` tests)
+  - `tests/squatStateMachine.test.ts` (`12` tests)
+  - `tests/phaseCFinalValidation.test.ts` (`11` tests)
+  - `tests/workoutLifecycleRegression.test.ts` (`9` tests)
+  - `tests/readinessAndCoaching.test.ts` (`6` tests)
+  - `tests/analyticsAndI18n.test.ts` (`4` tests)
+- `npm run build` (`tsc -b && vite build`): **exit 0** (`vite v8.4.4`, 46 modules transformed; `660 ms` measured at audit baseline; 1 chunk-size notice: `index-BkbcauhP.js` is `571.73 kB` > `500 kB`). Prior Milestone 9 `dist/` secret scan (`SARVAM_API_KEY|VITE_SARVAM|api-subscription-key`) reported **CLEAN**; zero athlete media/MP4 files in repo.
+
+### 2B. Verified Git Baseline & Remote Tag Status
+
+- **Verified squat baseline commit:** `e9c1b18e74ee7815c6bfc308e67556b062886178` (`e9c1b18` — `fix(squat): finalise fair depth judging, unlagged rep evidence and timeline preview`).
+- **Remote (`origin`):** `https://github.com/M-N-SANJAY/OLIR---SPORTS-TALENT-ASSESSMENT` (fetch & push).
+  - `origin/main` verified at `e9c1b18e74ee7815c6bfc308e67556b062886178` prior to Phase 1 local documentation commit.
+- **Annotated tag `squat-stable-e9c1b18`:**
+  - Tag object SHA: `4b8c3bc1e2c77d30a1aaf155ca842210c511fb2e` (`"OLIR verified squat assessment baseline"`).
+  - Dereferenced commit (`^{}`): `e9c1b18e74ee7815c6bfc308e67556b062886178`.
+  - Verified present **both locally and on `origin`** (`git ls-remote origin`). Never move, overwrite, force-push, or delete `squat-stable-e9c1b18`.
+- **Non-destructive Git rollback policy:** Do **not** use `git reset --hard` for routine rollbacks. Prefer:
+  - **Before merge (on topic branch):** `git switch main` (preserves unmerged branch for inspection).
+  - **After merge (on `main`):** `git revert <commit-sha>` (adds an explicit, traceable revert commit preserving history).
+  - **Clean baseline recovery:** `git switch -c <recovery-branch> squat-stable-e9c1b18` (creates a fresh branch from the verified immutable squat tag).
+
+### 2C. Measured Production Bundle & Asset-Size Baseline (at `e9c1b18`)
+
+Measured directly from `dist/` after `npm run build` (`vite v8.4.4`) using Node `zlib` (`gzip` level 9 and `brotli` quality 11; Vite console `gzip` level 6 noted for JS):
+
+| Asset / Category | Runtime Status | Raw Bytes | Gzip (lvl 9) | Brotli (q11) |
+|---|---|---:|---:|---:|
+| `index.html` | Active | `762 B` | `461 B` | `305 B` |
+| `assets/index-BkbcauhP.js` (initial JS bundle) | Active (`> 500 kB` notice) | `571,737 B` (`571.74 kB`) | `165,660 B` (`165.66 kB`; Vite lvl-6: `167.29 kB`) | `139,295 B` (`139.30 kB`) |
+| Lazy-loaded JS chunks | None yet (`0` chunks) | `0 B` | `0 B` | `0 B` |
+| `assets/index-8sx29Qyg.css` | Active | `23,192 B` (`23.19 kB`) | `7,413 B` (`7.41 kB`) | `6,565 B` (`6.57 kB`) |
+| Fonts (`5 × .woff2` Anek Latin & Anek Tamil subsets) | Active (glyph-range demand) | `186,236 B` (`186.24 kB`) | `186,248 B` | `186,255 B` |
+| `favicon.svg` (starter Vite icon) | Active | `9,522 B` | `1,485 B` | `1,237 B` |
+| `mediapipe/wasm/vision_wasm_internal.js` | Active (on camera/video init) | `345,233 B` (`345.23 kB`) | `83,543 B` (`83.54 kB`) | `68,911 B` (`68.91 kB`) |
+| `mediapipe/wasm/vision_wasm_internal.wasm` | Active (on camera/video init) | `13,793,926 B` (`13.79 MB`) | `3,836,855 B` (`3.84 MB`) | `2,673,155 B` (`2.67 MB`) |
+| `mediapipe/pose_landmarker_lite.task` | Active pose model (preserve untouched) | `5,777,746 B` (`5.78 MB`) | `4,971,036 B` (`4.97 MB`) | `4,593,574 B` (`4.59 MB`) |
+| `mediapipe/wasm/vision_wasm_module_internal.{js,wasm}` | **Unused** (`useModule=false`) | `14,139,208 B` (`14.14 MB`) | `3,920,340 B` (`3.92 MB`) | `2,742,117 B` (`2.74 MB`) |
+| `mediapipe/wasm/mask_tracker_wasm_*.{js,wasm}` | **Unused** (`forMaskTracker` unused) | `37,508,561 B` (`37.51 MB`) | `10,690,717 B` (`10.69 MB`) | `7,522,342 B` (`7.52 MB`) |
+| `icons.svg` (starter Vite sprite) | **Unused** | `5,031 B` | `2,104 B` | `1,886 B` |
+| **Active App Shell Subtotal (before camera start, incl. all 5 WOFF2)** | **Active** | **`791,449 B` (`791.45 kB`)** | **`361,267 B` (`361.27 kB`)** | **`333,657 B` (`333.66 kB`)** |
+| **Active Full Session Runtime Subtotal (Shell + Active WASM + Pose Model)** | **Active** | **`20,708,354 B` (`20.71 MB`)** | **`9,252,701 B` (`9.25 MB`)** | **`7,669,397 B` (`7.67 MB`)** |
+| **Total `dist/` on Disk (Unpruned)** | `51,652,800 B` (`71.4%`) unused | **`72,361,154 B` (`72.36 MB`)** | **`23,865,862 B` (`23.87 MB`)** | **`17,935,642 B` (`17.94 MB`)** |
+
+- **Items explicitly `NOT MEASURED` at Phase 1 checkpoint:**
+  - Live browser FPS, `meanInferenceMs`, and `p95InferenceMs` on `i3-10110U` laptop Chrome and physical Android Chrome: **`NOT MEASURED`**.
+  - Physical Android Chrome peak WebGL / WASM / `<video>` RAM footprint and thermal throttling: **`NOT MEASURED`**.
+  - Real-video False Acceptance Rate (FAR) and False Rejection Rate (FRR) for Sit-ups, Vertical Jumps, and Short Runs: **`NOT MEASURED`**.
+  - Pre-generated Sarvam audio pack byte size (`public/audio/{en,ta}/*.mp3` not yet generated): **`NOT MEASURED`**.
 
 ### 2A. Restart Count Root Cause & Reset Semantics Policy
 

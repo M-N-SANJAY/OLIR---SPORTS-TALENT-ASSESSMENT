@@ -3,9 +3,9 @@
 **Project:** ஒளிர் (OLIR) (CODE-AI 7 — Topic 01: Sports Talent Assessment / `SIH25073`)  
 **Current Date:** 19 December 2026 | **Competition Date:** Sunday, 20 December 2026 (**~1 day remaining**; Sunday afternoon demo-testing & rehearsal slot)  
 **Verified Rubric:** Live demo **30%** · Innovation & AI **20%** · Real-world impact **20%** · UX **15%** · Pitch & teamwork **15%** · **3-minute pitch** · **Mandatory recorded backup demo**  
-**Document Status:** `Phase 1 Authorized — One-Day Competition Build Sprint`
+**Document Status:** `Phase 1 Baseline Checkpoint Complete (@ squat-stable-e9c1b18) — Awaiting Phase 2 Approval`
 
-I have finished `docs/RISK_REGISTER.md` (16 active risks) and am now writing the sequential delivery roadmap (Phases 0–8), Antigravity quota-conservation plan, and 3-minute live demonstration script.
+Sequential delivery roadmap covering the initial squat assessment baseline (Phases 0–8), Antigravity quota-conservation plan, 3-minute live demonstration script, and the audited post-`e9c1b18` 12-phase Shared Exercise Platform & Android PWA roadmap (Section 5).
 
 ---
 
@@ -171,3 +171,35 @@ I have finished `docs/RISK_REGISTER.md` (16 active risks) and am now writing the
 - After Phase 8 freeze on **20 December morning**, record one **unedited 1080p screen + webcam capture** executing the exact 3-minute script above (real live run on `localhost:4173`).
 - Label clearly as **`OLIR Recorded Backup Demo (Offline Fallback)`** only if hardware/camera/lighting prevents live execution — never pretend a recorded video is live.
 - Copy to: (1) local `Desktop`, (2) USB flash drive, and (3) physical Android phone.
+
+---
+
+## 5. Next-Phase Sequential Platform & Android PWA Plan (Post-`e9c1b18` Baseline, Phases 1–12)
+
+**Immutable Reference Baseline:** Commit `e9c1b18e74ee7815c6bfc308e67556b062886178` (`e9c1b18`), pinned by annotated tag `squat-stable-e9c1b18` (`4b8c3bc1e2c77d30a1aaf155ca842210c511fb2e`, verified locally and on `origin`). Verified test suite baseline: **7 test files, 76/76 passing**.
+
+### 5.1 Sequential Branching & Non-Destructive Rollback Policy
+
+- **Single developer, single workspace (`C:\dev\olir`):** zero Git worktrees, zero parallel branches, zero simultaneous implementations.
+- **Topic branches:** create one short-lived topic branch at a time off `main` (e.g., `feat/p2-exercise-contract`, `feat/p3-android-pwa`, `feat/p4-situp-engine`, `feat/p6-vertical-jump`, `perf/p9-bundle-split`). Merge into `main` via `git merge --ff-only <branch>` only after `npm run lint`, `npm test` (all 76+ baseline squat tests passing), `npm run build`, and updated docs pass. Never move, overwrite, force-push, or delete `squat-stable-e9c1b18`.
+- **Non-destructive rollback procedures only** (do **not** use `git reset --hard` for routine rollbacks):
+  - **Pre-merge rollback (unmerged topic branch):** `git switch main` — preserves the unmerged topic branch intact for inspection or later cleanup.
+  - **Post-merge rollback (merged commit on `main`):** `git revert <commit-sha>` — records an explicit, traceable revert commit without rewriting history.
+  - **Clean baseline recovery:** `git switch -c <recovery-branch> squat-stable-e9c1b18` — creates a clean working branch directly from the verified immutable squat baseline tag.
+
+### 5.2 Audited 12-Phase Sequence
+
+| Phase | Title | Status | Core Objective | Non-Destructive Rollback Strategy |
+|---|---|---|---|---|
+| **1** | **Git backup and release checkpoint** | **Complete (Local Docs Baseline Recorded)** | Verify `e9c1b18` & `squat-stable-e9c1b18` locally/on `origin`, sync `76/76` test count, record measured bundle/asset baseline, and establish non-destructive Git hygiene. Zero edits to `src/`, `tests/`, dependencies, or models. | `git revert <phase-1-commit>` or `git switch -c <recovery-branch> squat-stable-e9c1b18`. |
+| **2** | **Shared architecture contract** | Pending Explicit Approval | Introduce `ExerciseModule` / `LiveExerciseEngine` contract, singleton `SharedPoseRuntime`, generic sequential video-frame extraction export, backward-compatible `exerciseId`, and thin `squatModuleAdapter` wrapping the unmodified Squat FSM & thresholds. | Pre-merge: `git switch main`. Post-merge: `git revert <phase-2-commit>`. |
+| **3** | **Minimal Android PWA foundation** | Pending Explicit Approval | Prune unused `51.65 MB` dead MediaPipe WASM files in `setup:mediapipe`, install `vite-plugin-pwa@2.0.0`, add branded **ஒளிர் / OLIR** manifest & icons, two-tier offline caching (shell precache + versioned MediaPipe CacheFirst), Screen Wake Lock, background camera-track cleanup + Resume re-acquire, Front/Rear toggle, and portrait stage layout. | Pre-merge: `git switch main`. Post-merge: `git revert <phase-3-commit>` and unregister local service worker (`Clear site data`). |
+| **4** | **Sit-up engine** | Pending Explicit Approval | Implement lazy-loaded `situp` module (camera-tilt-invariant supine ground-vector calibration, trunk elevation + hip flexion + shoulder-to-knee ratio FSM, crunch/half/glute-bridge/foot-lift rejection, frontal-view setup block, synthetic suite, bilingual EN/TA cues). | Disable `situp` in `registry.ts`, `git switch main`, or `git revert <phase-4-commit>`. |
+| **5** | **Sit-up real-video validation** | Pending Explicit Approval | Validate against minimum 16 consented real clips (laptop + Android floor views, VFR portrait/landscape, valid/partial/incomplete-return/confounders); commit anonymised numeric landmark fixtures only; record measured FAR/FRR/FPS honestly. | Mark Sit-up `"Beta / Unvalidated"` or `git revert <phase-5-commit>`. |
+| **6** | **Vertical-jump engine** | Pending Explicit Approval | Implement lazy-loaded `vertical_jump` module (20% overhead headroom + dual heel/toe gates, sub-frame take-off/landing flight model `h = g × t² / 8`, ballistic CoM arc check, tuck-landing & drift guards, FPS-gated `± cm` uncertainty band, height-axis timeline/summary). | Pre-merge: `git switch main`. Post-merge: `git revert <phase-6-commit>`. |
+| **7** | **Vertical-jump real-device validation** | Pending Explicit Approval | Validate on physical Android Chrome (`30/60 FPS`) and laptop webcam against wall/tape reach reference deltas; record honest MAE, FAR on calf-raises/tuck-jumps, and effective FPS distribution. | Gate height readout to `>= 30 FPS` uploaded clips only or `git revert <phase-7-commit>`. |
+| **8** | **Short-run feasibility decision** | Pending Explicit Approval | Time-boxed Go / Defer gate evaluating monocular FOV, landmark scale at distance, and indoor `3 m–5 m` shuttle vs outdoor sprint feasibility before any code commitment. | Keep `REQ-017` honestly deferred as `"Planned Outdoor Protocol"`; no code changes required. |
+| **9** | **Bundle optimisation and performance testing** | Pending Explicit Approval | Finalize dynamic `import()` code splitting (zero exercise FSMs or static `@mediapipe/tasks-vision` in initial chunk), consolidate evidence video decoder, and record measured before/after bundle sizes, FPS, `meanInferenceMs`, `p95InferenceMs`, and heap stability on `i3-10110U` and Android Chrome. | `git revert <phase-9-commit>` (or `git switch main` pre-merge). |
+| **10** | **Full UI/UX redesign** | Pending Explicit Approval | Deliver cohesive **ஒளிர் / OLIR** multi-exercise Protocol Hub, responsive live stage, cross-exercise Athlete Portfolio/Scorecard, and transparent rule-based Sports Discovery (`REQ-029` + badged sample mode) preserving Anek Latin/Tamil & exact branding. | `git revert <phase-10-commit>` (or `git switch main` pre-merge). |
+| **11** | **Sarvam Tamil and English audio integration** | Pending Explicit Approval | Expand phrase catalog across Squat, Sit-up, and Vertical Jump (`bulbul:v4-flash`, `ta-IN` & `en-IN`), generate static offline MP3s via local CLI (`SARVAM_API_KEY` never committed/bundled), cache `/audio/**`, verify Airplane-Mode playback on Windows 10 & Android. | Remove/ignore generated MP3s (`AudioEngine` cleanly falls back to earcons + guarded `speechSynthesis` + captions) or `git revert <phase-11-commit>`. |
+| **12** | **Complete regression and competition demo rehearsal** | Pending Explicit Approval | Feature freeze; full automated + physical-device regression across all validated exercises and offline Android PWA; rehearse 3-minute CODE-AI 7 live demo twice consecutively; save mandatory offline backup MP4. | Switch to a clean recovery branch from the last verified milestone tag (ultimately `squat-stable-e9c1b18`). |
