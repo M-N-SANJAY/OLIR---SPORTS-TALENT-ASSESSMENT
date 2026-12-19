@@ -617,17 +617,21 @@ describe('Phase 2 — Shared ExerciseModule contract & thin squat adapter', () =
     const entries = defaultExerciseRegistry.listExercises()
     expect(entries.map((e) => `${e.id}:${e.available}`)).toEqual([
       'squat:true',
-      'situp:false',
+      'situp:true',
       'vertical_jump:false',
       'short_run:false',
     ])
     expect(defaultExerciseRegistry.isAvailable('squat')).toBe(true)
-    expect(defaultExerciseRegistry.isAvailable('situp')).toBe(false)
+    expect(defaultExerciseRegistry.isAvailable('situp')).toBe(true)
+    expect(defaultExerciseRegistry.isAvailable('vertical_jump')).toBe(false)
 
     const loadedSquat = await defaultExerciseRegistry.load('squat')
     expect(loadedSquat).toBe(squatExerciseModule)
 
-    await expect(defaultExerciseRegistry.load('situp')).rejects.toBeInstanceOf(
+    const loadedSitup = await defaultExerciseRegistry.load('situp')
+    expect(loadedSitup.id).toBe('situp')
+
+    await expect(defaultExerciseRegistry.load('vertical_jump')).rejects.toBeInstanceOf(
       ExerciseNotAvailableError,
     )
 
@@ -676,6 +680,8 @@ describe('Phase 2 — Shared ExerciseModule contract & thin squat adapter', () =
       'utf8',
     )
     expect(registrySrc).not.toMatch(/^import\s+.*from\s+['"]\.\/squat\//m)
+    expect(registrySrc).not.toMatch(/^import\s+.*from\s+['"]\.\/situp\//m)
     expect(registrySrc).toContain("import('./squat/squatExerciseModule')")
+    expect(registrySrc).toContain("import('./situp/situpExerciseModule')")
   })
 })

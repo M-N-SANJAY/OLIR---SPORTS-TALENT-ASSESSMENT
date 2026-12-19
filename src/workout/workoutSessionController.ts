@@ -50,6 +50,7 @@ export type WorkoutLifecycle = 'idle' | 'calibrating' | 'active' | 'paused' | 'e
 export interface WorkoutViewState<
   TPhase extends string = SquatPhase,
   TAttempt extends ExerciseAttemptBase = RepAttemptRecord,
+  TMeasurement = SquatMeasurements,
 > {
   sessionId: string
   attemptGeneration: number
@@ -80,6 +81,7 @@ export interface WorkoutViewState<
   descentRatio: number | null
   activeLeg: ActiveLeg
   viewpoint: ViewpointKind
+  measurements: TMeasurement | null
   trackingPausedReason: ExerciseEngineStep['trackingPausedReason']
   telemetry: RuntimeTelemetry
 }
@@ -114,9 +116,11 @@ function createSessionId(nowWallMs: number, generation: number): string {
   return `olir-${nowWallMs}-${generation}-${Math.random().toString(36).slice(2, 8)}`
 }
 
-type StateListener<TPhase extends string, TAttempt extends ExerciseAttemptBase> = (
-  state: WorkoutViewState<TPhase, TAttempt>,
-) => void
+type StateListener<
+  TPhase extends string,
+  TAttempt extends ExerciseAttemptBase,
+  TMeasurement,
+> = (state: WorkoutViewState<TPhase, TAttempt, TMeasurement>) => void
 
 /**
  * Single authoritative owner of workout lifecycle, timers, counters, active
@@ -134,7 +138,7 @@ export class WorkoutSessionController<
   private exerciseModule: ExerciseModule<TMeasurement, TAttempt, TBaseline, TPhase, TSummary>
   private engine: LiveExerciseEngine<TMeasurement, TAttempt, TBaseline, TPhase, TSummary>
   private readonly arbiter: CoachingArbiter
-  private readonly listeners: Set<StateListener<TPhase, TAttempt>>
+  private readonly listeners: Set<StateListener<TPhase, TAttempt, TMeasurement>>
 
   private sessionId: string
   private attemptGeneration: number
@@ -265,7 +269,7 @@ export class WorkoutSessionController<
     return true
   }
 
-  subscribe(listener: StateListener<TPhase, TAttempt>): () => void {
+  subscribe(listener: StateListener<TPhase, TAttempt, TMeasurement>): () => void {
     this.listeners.add(listener)
     listener(this.getState())
     return () => {
@@ -273,13 +277,27 @@ export class WorkoutSessionController<
     }
   }
 
-  getState(): WorkoutViewState<TPhase, TAttempt> {
+  getState(): WorkoutViewState<TPhase, TAttempt, TMeasurement> {
     const step = this.lastStep
     const targetMs = durationForMode(this.mode)
     const remainingMs =
       targetMs === null ? null : Math.max(0, targetMs - Math.round(this.elapsedActiveMs))
     const counts = this.engine.getCounts()
     const squatMeas = step && isSquatMeasurements(step.measurements) ? step.measurements : null
+    const measObj =
+      step && step.measurements && typeof step.measurements === 'object'
+        ? (step.measurements as Record<string, unknown>)
+        : null
+    const activeLeg =
+      squatMeas?.activeLeg ??
+      (measObj && typeof measObj.activeLeg === 'string'
+        ? (measObj.activeLeg as ActiveLeg)
+        : ActiveLeg.NONE)
+    const viewpoint =
+      squatMeas?.viewpoint ??
+      (measObj && typeof measObj.viewpoint === 'string'
+        ? (measObj.viewpoint as ViewpointKind)
+        : ViewpointKind.UNKNOWN)
 
     return {
       sessionId: this.sessionId,
@@ -309,8 +327,9 @@ export class WorkoutSessionController<
       romProgress: step?.cycleProgress ?? 0,
       kneeAngleDeg: squatMeas?.kneeAngleDeg ?? null,
       descentRatio: squatMeas?.descentRatio ?? null,
-      activeLeg: squatMeas?.activeLeg ?? ActiveLeg.NONE,
-      viewpoint: squatMeas?.viewpoint ?? ViewpointKind.UNKNOWN,
+      activeLeg,
+      viewpoint,
+      measurements: step?.measurements ?? null,
       trackingPausedReason: step?.trackingPausedReason ?? null,
       telemetry: this.telemetry,
     }

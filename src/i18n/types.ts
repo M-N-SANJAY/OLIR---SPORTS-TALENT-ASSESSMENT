@@ -4,6 +4,12 @@ import type {
   VideoFailureReason,
 } from '../analytics/sessionMetrics'
 import type {
+  SitupCalibrationBlockReason,
+  SitupPhase,
+  SitupReasonCode,
+  SitupRomTier,
+} from '../exercises/situp/situpTypes'
+import type {
   DepthQuality,
   EvidenceSelectionReason,
   ReadinessGateId,
@@ -24,8 +30,14 @@ export interface TranslationDictionary {
   audioMuted: string
   navWorkout: string
   navResults: string
+  exerciseLabel: string
+  exerciseSquat: string
+  exerciseSitup: string
+  loadingExercise: string
   heroTitle: string
   heroLead: string
+  situpHeroTitle: string
+  situpHeroLead: string
   modeLabel: string
   modeUnlimited: string
   modeTimed30: string
@@ -56,8 +68,19 @@ export interface TranslationDictionary {
   readinessReady: string
   readinessAdjust: string
   gates: Record<ReadinessGateId, string>
+  situpViewpointGate: string
+  situpCalibrationTitle: string
+  situpCalibrationHint: string
+  situpCalibrationBlockReasons: Record<Exclude<SitupCalibrationBlockReason, null>, string>
+  situpRomGaugeLabel: string
+  situpTrunkAngleLabel: string
+  situpHipAngleLabel: string
+  situpSkRatioLabel: string
   phases: Record<SquatPhase, string>
+  situpPhases: Record<SitupPhase, string>
   reasons: Record<RepReasonCode, string>
+  situpReasons: Record<SitupReasonCode, string>
+  situpRomTiers: Record<SitupRomTier, string>
   cues: {
     setup_move_back: string
     setup_move_closer: string
@@ -80,6 +103,15 @@ export interface TranslationDictionary {
     valid_parallel: string
     valid_below_parallel: string
     waiting_camera: string
+    situp_setup_side_view: string
+    situp_calib_ready: string
+    situp_calib_knees: string
+    situp_calib_done: string
+    cue_situp_higher: string
+    cue_situp_no_bridge: string
+    cue_situp_keep_feet_down: string
+    cue_situp_control_momentum: string
+    cue_situp_return_supine: string
   }
   cameraErrors: {
     PERMISSION_DENIED: string
@@ -93,6 +125,9 @@ export interface TranslationDictionary {
   guideTip1: string
   guideTip2: string
   guideTip3: string
+  situpGuideTip1: string
+  situpGuideTip2: string
+  situpGuideTip3: string
   telemetryToggle: string
   telemetryNote: string
   delegateLabel: string
@@ -151,6 +186,16 @@ export interface TranslationDictionary {
   evidenceSeekFaultBtn: string
   evidenceSeekStartBtn: string
   evidenceSeekCompletionBtn: string
+  situpRepRomLabel: string
+  situpRepPeakElevationLabel: string
+  situpRepMinHipAngleLabel: string
+  situpRepSkRatioLabel: string
+  situpPeakTsLabel: string
+  situpReturnTsLabel: string
+  situpEvidencePeakFrameTitle: string
+  situpEvidenceSeekPeakBtn: string
+  situpTargetLabel: string
+  situpOpeningPartialSkippedNote: string
   evidenceTimestampsOnlyNote: string
   evidenceLegacyNote: string
   scorecardTitle: string
@@ -173,6 +218,7 @@ export interface TranslationDictionary {
   uploadBanner: string
   uploadGuideTitle: string
   uploadGuideSteps: readonly [string, string, string, string]
+  situpUploadGuideSteps: readonly [string, string, string, string]
   uploadAnalyzingTitle: string
   uploadAnalyzingFrames: string
   uploadCancelBtn: string

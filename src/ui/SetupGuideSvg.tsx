@@ -1,4 +1,44 @@
-export function SetupGuideSvg() {
+import type { ExerciseId } from '../exercises/contract'
+
+interface SetupGuideSvgProps {
+  exerciseId?: ExerciseId
+}
+
+export function SetupGuideSvg({ exerciseId = 'squat' }: SetupGuideSvgProps) {
+  if (exerciseId === 'situp') {
+    return (
+      <svg
+        width="120"
+        height="92"
+        viewBox="0 0 120 92"
+        role="img"
+        aria-label="Camera positioned low at floor level 2 meters away at a side or diagonal angle showing a supine athlete with bent knees"
+      >
+        <rect x="2" y="2" width="116" height="88" rx="10" fill="#0d1014" stroke="#28303e" />
+        {/* Floor line */}
+        <line x1="12" y1="70" x2="108" y2="70" stroke="#28303e" strokeWidth="1.5" />
+        {/* Low floor-level camera icon */}
+        <rect x="10" y="54" width="14" height="10" rx="2.5" fill="#28303e" stroke="#c8ff2e" strokeWidth="1.5" />
+        <polygon points="24,57 30,54 30,64 24,61" fill="#c8ff2e" opacity="0.85" />
+        {/* Sightline cone */}
+        <path d="M31 56 L98 32 M31 62 L102 70" stroke="#c8ff2e" strokeWidth="1" strokeDasharray="3 3" opacity="0.4" />
+        {/* Trunk-rise trajectory arc */}
+        <path d="M48 64 Q56 36 74 34" fill="none" stroke="#c8ff2e" strokeWidth="1.5" strokeDasharray="3 2" opacity="0.85" />
+        <polygon points="75,34 69,31 70,38" fill="#c8ff2e" />
+        {/* Supine bent-knee silhouette */}
+        <circle cx="44" cy="61" r="4.5" fill="#f3f5f8" />
+        <line x1="49" y1="64" x2="70" y2="66" stroke="#f3f5f8" strokeWidth="3.2" strokeLinecap="round" />
+        <line x1="70" y1="66" x2="84" y2="48" stroke="#c8ff2e" strokeWidth="3" strokeLinecap="round" />
+        <line x1="84" y1="48" x2="97" y2="67" stroke="#c8ff2e" strokeWidth="3" strokeLinecap="round" />
+        <line x1="97" y1="67" x2="103" y2="67" stroke="#f3f5f8" strokeWidth="2.5" strokeLinecap="round" />
+        {/* Label */}
+        <text x="61" y="84" textAnchor="middle" fill="#939faf" fontSize="8" fontFamily="Anek Latin Variable, sans-serif">
+          ~2.0 m · 45°–90°
+        </text>
+      </svg>
+    )
+  }
+
   return (
     <svg
       width="120"

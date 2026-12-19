@@ -81,8 +81,8 @@ export const defaultExerciseRegistry: ExerciseRegistry = createExerciseRegistry(
   {
     id: 'situp',
     supportedModes: [WorkoutMode.UNLIMITED, WorkoutMode.TIMED_30, WorkoutMode.TIMED_60],
-    available: false,
-    loader: null,
+    available: true,
+    loader: () => import('./situp/situpExerciseModule').then((m) => m.situpExerciseModule),
   },
   {
     id: 'vertical_jump',

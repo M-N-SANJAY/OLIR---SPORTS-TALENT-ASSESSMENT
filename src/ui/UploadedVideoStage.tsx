@@ -4,10 +4,8 @@ import {
   type StoredWorkoutSession,
 } from '../analytics/sessionMetrics'
 import { MediaPipePoseProvider } from '../cv/poseProvider'
-import {
-  squatExerciseModule,
-  type SquatExerciseModule,
-} from '../exercises/squat/squatExerciseModule'
+import type { AnyExerciseModule, ExerciseAttemptBase } from '../exercises/contract'
+import { squatExerciseModule } from '../exercises/squat/squatExerciseModule'
 import {
   BLAZEPOSE,
   type Point3D,
@@ -31,8 +29,8 @@ interface UploadedVideoStageProps {
   athleteName: string
   lang: Language
   dict: TranslationDictionary
-  exerciseModule?: SquatExerciseModule
-  onComplete: (session: StoredWorkoutSession, sourceFile: File) => void
+  exerciseModule?: AnyExerciseModule
+  onComplete: (session: StoredWorkoutSession<ExerciseAttemptBase>, sourceFile: File) => void
   onCancel: () => void
 }
 

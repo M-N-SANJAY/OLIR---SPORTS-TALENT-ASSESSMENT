@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createEphemeralVideoPreviewController } from '../analytics/repEvidenceViewModel'
 import { formatTimestampMs } from '../analytics/sessionMetrics'
+import type { ExerciseId } from '../exercises/contract'
 import {
   BLAZEPOSE,
   EvidenceSelectionReason,
@@ -11,6 +12,7 @@ import type { TranslationDictionary } from '../i18n/types'
 import { SKELETON_EDGES } from './stageTypes'
 
 interface RepEvidencePreviewProps {
+  exerciseId?: ExerciseId
   sourceVideoFile: File
   maxDepthTimestampMs: number
   faultTimestampMs: number | null
@@ -28,10 +30,12 @@ interface RepEvidencePreviewProps {
   faultSelectionReason?: EvidenceSelectionReason | null
   unscoredReason?: UnscoredEvidenceReason | null
   trackingLossEndTimestampMs?: number | null
+  situpMetricPill?: string | null
   dict: TranslationDictionary
 }
 
 interface OverlayDrawOptions {
+  exerciseId: ExerciseId
   pose: readonly CompactPoseJoint[]
   isFaultCard: boolean
   isRejected: boolean
@@ -44,6 +48,7 @@ interface OverlayDrawOptions {
   trackingLossWindowText: string | null
   targetLabel: string
   measuredLabel: string
+  situpMetricPill: string | null
 }
 
 function getJoint(pose: readonly CompactPoseJoint[], idx: number): CompactPoseJoint | undefined {
@@ -78,8 +83,8 @@ function drawEvidenceOverlay(
   const hipYNorm = avgJointY(pose, BLAZEPOSE.LEFT_HIP, BLAZEPOSE.RIGHT_HIP)
   const kneeYNorm = avgJointY(pose, BLAZEPOSE.LEFT_KNEE, BLAZEPOSE.RIGHT_KNEE)
 
-  // Draw calibrated horizontal reference lines behind skeleton.
-  if (kneeYNorm !== null && hipYNorm !== null) {
+  // Draw calibrated horizontal reference lines behind skeleton (squat only).
+  if (opts.exerciseId === 'squat' && kneeYNorm !== null && hipYNorm !== null) {
     const kneeY = kneeYNorm * height
     const hipY = hipYNorm * height
 
@@ -160,10 +165,12 @@ function drawEvidenceOverlay(
   const pillText =
     opts.isFaultCard && opts.trackingLossWindowText
       ? opts.trackingLossWindowText
-      : opts.isFaultCard &&
-          opts.faultSelectionReason === EvidenceSelectionReason.ASCENT_REVERSAL_PEAK
-        ? `${opts.measuredLabel} ${Math.round(opts.minKneeAngleDeg)}°`
-        : `${opts.measuredLabel} ${opts.measuredRatio.toFixed(2)} · ${opts.targetLabel} ${opts.targetDepthRatio.toFixed(2)} · ${Math.round(opts.minKneeAngleDeg)}°`
+      : opts.exerciseId === 'situp' && opts.situpMetricPill
+        ? opts.situpMetricPill
+        : opts.isFaultCard &&
+            opts.faultSelectionReason === EvidenceSelectionReason.ASCENT_REVERSAL_PEAK
+          ? `${opts.measuredLabel} ${Math.round(opts.minKneeAngleDeg)}°`
+          : `${opts.measuredLabel} ${opts.measuredRatio.toFixed(2)} · ${opts.targetLabel} ${opts.targetDepthRatio.toFixed(2)} · ${Math.round(opts.minKneeAngleDeg)}°`
 
   ctx.save()
   ctx.font = '600 10px sans-serif'
@@ -242,6 +249,7 @@ function waitVideoEvent(
 }
 
 export function RepEvidencePreview({
+  exerciseId = 'squat',
   sourceVideoFile,
   maxDepthTimestampMs,
   faultTimestampMs,
@@ -259,6 +267,7 @@ export function RepEvidencePreview({
   faultSelectionReason = null,
   unscoredReason = null,
   trackingLossEndTimestampMs = null,
+  situpMetricPill = null,
   dict,
 }: RepEvidencePreviewProps) {
   const [showOverlay, setShowOverlay] = useState(true)
@@ -357,6 +366,7 @@ export function RepEvidencePreview({
     const maxOverlay: OverlayDrawOptions | null =
       showOverlay && maxDepthPose.length > 0
         ? {
+            exerciseId,
             pose: maxDepthPose,
             isFaultCard: false,
             isRejected,
@@ -369,6 +379,7 @@ export function RepEvidencePreview({
             trackingLossWindowText: null,
             targetLabel: dict.evidenceTargetLabel,
             measuredLabel: dict.evidenceMeasuredLabel,
+            situpMetricPill,
           }
         : null
 
@@ -376,6 +387,7 @@ export function RepEvidencePreview({
     const faultOverlay: OverlayDrawOptions | null =
       showOverlay && showFaultFrame && faultOverlayPose.length > 0
         ? {
+            exerciseId,
             pose: faultOverlayPose,
             isFaultCard: true,
             isRejected,
@@ -388,6 +400,7 @@ export function RepEvidencePreview({
             trackingLossWindowText: lossWindowText,
             targetLabel: dict.evidenceTargetLabel,
             measuredLabel: dict.evidenceMeasuredLabel,
+            situpMetricPill,
           }
         : null
 
@@ -408,6 +421,7 @@ export function RepEvidencePreview({
       active = false
     }
   }, [
+    exerciseId,
     sourceVideoFile,
     maxDepthTimestampMs,
     faultTimestampMs,
@@ -423,6 +437,7 @@ export function RepEvidencePreview({
     faultPose,
     faultSelectionReason,
     lossWindowText,
+    situpMetricPill,
     dict.evidenceTargetLabel,
     dict.evidenceMeasuredLabel,
   ])
@@ -462,7 +477,11 @@ export function RepEvidencePreview({
       <div className="evidence-frames-grid">
         <figure className="evidence-frame-card">
           <figcaption>
-            <span>{dict.evidenceMaxDepthFrameTitle}</span>
+            <span>
+              {exerciseId === 'situp'
+                ? dict.situpEvidencePeakFrameTitle
+                : dict.evidenceMaxDepthFrameTitle}
+            </span>
             <strong className="tabular">{formatTimestampMs(maxDepthTimestampMs)}</strong>
           </figcaption>
           <canvas ref={maxDepthCanvasRef} className="evidence-frame-canvas" />
@@ -517,7 +536,9 @@ export function RepEvidencePreview({
             className="chip-btn"
             onClick={() => seekPlayerTo(maxDepthTimestampMs)}
           >
-            {dict.evidenceSeekMaxDepthBtn}
+            {exerciseId === 'situp'
+              ? dict.situpEvidenceSeekPeakBtn
+              : dict.evidenceSeekMaxDepthBtn}
           </button>
           {showFaultFrame && faultTimestampMs !== null && (
             <button

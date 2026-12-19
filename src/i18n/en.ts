@@ -7,11 +7,18 @@ export const en: TranslationDictionary = {
   langSwitchLabel: 'தமிழ்',
   audioOn: 'Voice On',
   audioMuted: 'Muted',
-  navWorkout: 'Squat Assessment',
+  navWorkout: 'Assessment',
   navResults: 'Scorecard & History',
+  exerciseLabel: 'Exercise',
+  exerciseSquat: 'Squat',
+  exerciseSitup: 'Sit-up',
+  loadingExercise: 'Loading sit-up module…',
   heroTitle: 'Live Squat Assessment',
   heroLead:
     'Calibrated pose tracking runs locally on your device. Valid parallel squats count; shallow reps are rejected with clear guidance.',
+  situpHeroTitle: 'Live Sit-up Assessment',
+  situpHeroLead:
+    'Calibrated supine tracking runs locally on your device. Place the camera to your side or diagonal angle — frontal views are blocked for reliability.',
   modeLabel: 'Workout Mode',
   modeUnlimited: 'Unlimited',
   modeTimed30: '30 sec',
@@ -49,6 +56,21 @@ export const en: TranslationDictionary = {
     CONFIDENCE_AND_LIGHTING_OK: 'Lighting & confidence',
     VIEWPOINT_SUITABLE: 'Upright posture visible',
   },
+  situpViewpointGate: 'Side or diagonal view',
+  situpCalibrationTitle: 'Supine Calibration',
+  situpCalibrationHint:
+    'Lie flat on your back with knees bent and feet grounded for ~1 second to calibrate.',
+  situpCalibrationBlockReasons: {
+    FRONTAL_VIEW_UNSUITABLE: 'Move camera to your side or diagonal angle (frontal view is unsuitable).',
+    NOT_SUPINE: 'Lie flat on your back so your torso aligns horizontally with the floor.',
+    KNEES_NOT_BENT: 'Bend your knees with feet planted comfortably on the floor.',
+    FEET_NOT_GROUNDED: 'Keep both feet resting flat on the floor before starting.',
+    MOVING_INTO_POSITION: 'Hold still briefly so calibration completes cleanly.',
+  },
+  situpRomGaugeLabel: 'Trunk Rise',
+  situpTrunkAngleLabel: 'Trunk Elevation',
+  situpHipAngleLabel: 'Hip Angle',
+  situpSkRatioLabel: 'Shoulder–Knee Ratio',
   phases: {
     UNREADY: 'Setup Required',
     CALIBRATING: 'Calibrating…',
@@ -57,6 +79,16 @@ export const en: TranslationDictionary = {
     BOTTOM_VALIDATED: 'Depth Reached',
     ASCENDING: 'Ascending',
     COMPLETION_VALIDATION: 'Checking Finish',
+    PAUSED_UNCERTAIN: 'Tracking Paused',
+  },
+  situpPhases: {
+    WAITING_READINESS: 'Setup Required',
+    SUPINE_CALIBRATING: 'Calibrating Supine…',
+    READY_SUPINE: 'Ready — Lie Flat',
+    RISING: 'Rising',
+    TOP_VALIDATED: 'Top Reached',
+    RETURNING: 'Returning',
+    COMPLETION_CHECK: 'Checking Finish',
     PAUSED_UNCERTAIN: 'Tracking Paused',
   },
   reasons: {
@@ -68,6 +100,25 @@ export const en: TranslationDictionary = {
     TOO_FAST_OSCILLATION: 'Too fast — controlled rep required',
     POSTURE_COLLAPSE: 'Posture/foot position shifted outside valid form',
     TRACKING_LOSS_ABORT: 'Paused due to tracking loss (not counted)',
+  },
+  situpReasons: {
+    VALID_SITUP: 'Clean sit-up accepted',
+    VALID_FULL_SITUP: 'Clean full-range sit-up accepted',
+    MICRO_CRUNCH: 'Micro-crunch — lift torso higher',
+    PARTIAL_SITUP: 'Partial sit-up — rise higher toward knees',
+    GLUTE_BRIDGE: 'Glute bridge detected — keep hips grounded',
+    EXCESSIVE_FOOT_LIFT: 'Feet lifted — keep feet planted on floor',
+    KIPPING_MOMENTUM: 'Excessive momentum — control the rise',
+    INCOMPLETE_RETURN: 'Incomplete return — lower back down between reps',
+    AMBIGUOUS_CYCLE: 'Ambiguous cycle — perform one controlled rep',
+    TRACKING_LOSS_ABORT: 'Paused due to tracking loss (not counted)',
+  },
+  situpRomTiers: {
+    full_situp: 'Full Sit-up',
+    standard_situp: 'Standard',
+    partial_situp: 'Partial',
+    micro_crunch: 'Micro-crunch',
+    none: '—',
   },
   cues: {
     setup_move_back: 'Step back so your full body is visible.',
@@ -91,6 +142,15 @@ export const en: TranslationDictionary = {
     valid_parallel: 'Valid rep counted.',
     valid_below_parallel: 'Valid full-depth rep counted.',
     waiting_camera: 'Start your webcam or load a local clip to begin.',
+    situp_setup_side_view: 'Place the camera to your side or diagonal angle — not head-on.',
+    situp_calib_ready: 'Lie flat on your back with knees bent to calibrate.',
+    situp_calib_knees: 'Bend your knees and keep both feet flat on the floor.',
+    situp_calib_done: 'Calibrated. Begin controlled sit-ups.',
+    cue_situp_higher: 'Lift your torso higher toward your knees.',
+    cue_situp_no_bridge: 'Keep your hips grounded — avoid bridging.',
+    cue_situp_keep_feet_down: 'Keep your feet planted on the floor.',
+    cue_situp_control_momentum: 'Control the rise without kipping.',
+    cue_situp_return_supine: 'Lower your shoulders back down between reps.',
   },
   cameraErrors: {
     PERMISSION_DENIED:
@@ -108,6 +168,9 @@ export const en: TranslationDictionary = {
   guideTip1: 'Stand ~2.0 m back so shoulders, hips, knees, and ankles remain visible.',
   guideTip2: 'A 35°–45° diagonal angle tracks squat depth most reliably.',
   guideTip3: 'Face the light source. Avoid sitting backlit against a window.',
+  situpGuideTip1: 'Place camera ~2.0 m away low to floor level showing head to ankles.',
+  situpGuideTip2: 'Use a side (90°) or diagonal (45°–75°) view; avoid frontal head-on framing.',
+  situpGuideTip3: 'Lie flat with bent knees and planted feet for ~1 s to calibrate.',
   telemetryToggle: 'Live Hardware & Biomechanics Telemetry',
   telemetryNote: 'Measured live in browser — never estimated or mocked.',
   delegateLabel: 'Delegate',
@@ -187,6 +250,17 @@ export const en: TranslationDictionary = {
   evidenceSeekFaultBtn: 'Seek to Fault',
   evidenceSeekStartBtn: 'Seek to Start',
   evidenceSeekCompletionBtn: 'Seek to Finish',
+  situpRepRomLabel: 'Sit-up Range',
+  situpRepPeakElevationLabel: 'Peak Trunk Rise',
+  situpRepMinHipAngleLabel: 'Min Hip Angle',
+  situpRepSkRatioLabel: 'Min Shoulder–Knee',
+  situpPeakTsLabel: 'Peak Rise',
+  situpReturnTsLabel: 'Return Start',
+  situpEvidencePeakFrameTitle: 'Peak Rise Frame',
+  situpEvidenceSeekPeakBtn: 'Seek to Peak',
+  situpTargetLabel: 'Target >=',
+  situpOpeningPartialSkippedNote:
+    'Opening mid-sit-up movement was excluded until a full supine return was confirmed.',
   evidenceTimestampsOnlyNote:
     'Timestamps only — original video is not stored on this device for privacy.',
   evidenceLegacyNote:
@@ -215,7 +289,7 @@ export const en: TranslationDictionary = {
   confirmLeaveWorkout: 'An assessment is in progress. Leave without finishing?',
   draftRecoveredNotice: 'Recovered your active workout draft safely from this device.',
   viewSampleRoadmapNote:
-    'Sports recommendations, vertical jump, sit-ups, short run, leaderboards, and cloud sync remain planned post-core modules.',
+    'Sports recommendations, vertical jump, short run, leaderboards, and cloud sync remain planned post-core modules. Sit-ups are synthetic-tested only — real-video validation is pending.',
   uploadBanner: 'Local test clip mode — results tagged Unverified Local Clip.',
   uploadGuideTitle: 'Before recording',
   uploadGuideSteps: [
@@ -223,6 +297,12 @@ export const en: TranslationDictionary = {
     '2. Stand upright and still for 2–3 seconds.',
     '3. Begin your squats after this short pause.',
     '4. Remain visible throughout the recording.',
+  ],
+  situpUploadGuideSteps: [
+    '1. Place the camera at your side or diagonal angle showing shoulders to ankles.',
+    '2. Lie flat with knees bent and feet planted for 2–3 seconds.',
+    '3. Perform controlled sit-ups without lifting hips or feet.',
+    '4. Lower shoulders fully back down between reps.',
   ],
   uploadAnalyzingTitle: 'Analysing uploaded video…',
   uploadAnalyzingFrames: 'Processing frames sequentially so no repetition is skipped.',
@@ -240,6 +320,9 @@ export const en: TranslationDictionary = {
     STANDING_LEAD_IN: 'Verified standing lead-in',
     RECOVERED_UPRIGHT_HOLD: 'Recovered upright stance',
     INTER_REP_UPRIGHT_PLATEAUS: 'Verified inter-rep standing pauses',
+    SUPINE_LEAD_IN: 'Verified supine lead-in',
+    RECOVERED_SUPINE_HOLD: 'Recovered supine hold',
+    INTER_REP_SUPINE_PLATEAUS: 'Verified inter-rep supine pauses',
     NONE: 'Not calibrated',
   },
   videoAnalysisStatuses: {
@@ -253,6 +336,10 @@ export const en: TranslationDictionary = {
   videoFailureExplanations: {
     NO_STABLE_STANDING_POSE:
       'No stable upright standing pose was found to establish a trustworthy baseline. Record a clip with 2–3 seconds of standing still before starting your squats.',
+    NO_STABLE_SUPINE_POSE:
+      'No stable supine bent-knee pose was found to calibrate sit-ups. Record 2–3 seconds lying flat with knees bent and feet planted before beginning.',
+    FRONTAL_VIEW_UNSUITABLE:
+      'This clip was recorded head-on from a frontal angle. Sit-ups require a side (90°) or diagonal (45°–75°) view so trunk elevation can be measured reliably.',
     FULL_BODY_NOT_VISIBLE:
       'Your full body (shoulders, hips, knees, and ankles) was not consistently visible inside the frame. Step back and keep your whole body in view throughout the clip.',
     DISTANCE_UNSUITABLE:

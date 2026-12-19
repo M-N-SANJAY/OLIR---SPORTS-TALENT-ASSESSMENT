@@ -5,14 +5,47 @@ import {
   resolveAttemptEvidenceView,
 } from '../analytics/repEvidenceViewModel'
 import { formatSeconds, formatTimestampMs } from '../analytics/sessionMetrics'
+import type { ExerciseId } from '../exercises/contract'
+import {
+  isSitupAttemptRecord,
+  type SitupAttemptRecord,
+} from '../exercises/situp/situpTypes'
 import { DepthQuality, RepOutcome, type RepAttemptRecord } from '../exercises/types'
 import type { TranslationDictionary } from '../i18n/types'
 import { RepEvidencePreview } from './RepEvidencePreview'
 
+type AnyTimelineAttempt = RepAttemptRecord | SitupAttemptRecord
+
 interface RepTimelineSvgProps {
-  attempts: readonly RepAttemptRecord[]
+  attempts: readonly AnyTimelineAttempt[]
   dict: TranslationDictionary
+  exerciseId?: ExerciseId
   sourceVideoFile?: File | null
+}
+
+function getAttemptQuality(a: AnyTimelineAttempt): DepthQuality {
+  if (isSitupAttemptRecord(a)) {
+    return a.evidence?.repQuality ?? a.repQuality ?? DepthQuality.NOT_APPLICABLE
+  }
+  return a.evidence?.depthQuality ?? a.depthQuality ?? DepthQuality.NOT_APPLICABLE
+}
+
+function getAttemptPeakMs(a: AnyTimelineAttempt): number {
+  if (isSitupAttemptRecord(a)) {
+    return a.evidence?.peakElevationTimestampMs ?? a.timestampMs
+  }
+  return a.evidence?.maxDepthTimestampMs ?? a.timestampMs
+}
+
+function getAttemptReasonText(a: AnyTimelineAttempt, dict: TranslationDictionary): string {
+  if (isSitupAttemptRecord(a)) {
+    return a.evidence?.unscoredReason
+      ? dict.unscoredReasons[a.evidence.unscoredReason]
+      : dict.situpReasons[a.reasonCode]
+  }
+  return a.evidence?.unscoredReason
+    ? dict.unscoredReasons[a.evidence.unscoredReason]
+    : dict.reasons[a.reasonCode]
 }
 
 function outcomeColor(outcome: RepOutcome): string {
@@ -63,7 +96,12 @@ function waitCompactVideoEvent(
  * click/tap pinning, keyboard roving navigation, and viewport-clamped
  * compact evidence previews for laptop and Android viewports.
  */
-export function RepTimelineSvg({ attempts, dict, sourceVideoFile = null }: RepTimelineSvgProps) {
+export function RepTimelineSvg({
+  attempts,
+  dict,
+  exerciseId = 'squat',
+  sourceVideoFile = null,
+}: RepTimelineSvgProps) {
   const [pinnedSeq, setPinnedSeq] = useState<number | null>(
     attempts.length > 0 ? attempts[0].seq : null,
   )
@@ -121,16 +159,32 @@ export function RepTimelineSvg({ attempts, dict, sourceVideoFile = null }: RepTi
   const activeCompactSeq = hoverSeq ?? compactOpenSeq
   const compactAttempt =
     activeCompactSeq !== null ? (attempts.find((a) => a.seq === activeCompactSeq) ?? null) : null
-  const compactEvidence = compactAttempt
-    ? resolveAttemptEvidenceView(compactAttempt, Boolean(sourceVideoFile))
-    : null
-  const compactSeekMs =
-    compactEvidence !== null
-      ? compactAttempt?.outcome === RepOutcome.REJECTED_REP &&
-        compactEvidence.faultTimestampMs !== null
-        ? compactEvidence.faultTimestampMs
-        : (compactEvidence.maxDepthTimestampMs ?? compactEvidence.completionTimestampMs)
+  const compactIsSitup = Boolean(compactAttempt && isSitupAttemptRecord(compactAttempt))
+  const compactEvidence =
+    compactAttempt && !isSitupAttemptRecord(compactAttempt)
+      ? resolveAttemptEvidenceView(compactAttempt, Boolean(sourceVideoFile))
       : null
+  const compactSitupEv =
+    compactAttempt && isSitupAttemptRecord(compactAttempt)
+      ? (compactAttempt.evidence ?? null)
+      : null
+  const compactHasEvidence = compactIsSitup
+    ? compactSitupEv !== null
+    : Boolean(compactEvidence && !compactEvidence.isLegacy)
+  const compactSeekMs = compactAttempt
+    ? compactIsSitup
+      ? compactAttempt.outcome === RepOutcome.REJECTED_REP &&
+        compactSitupEv &&
+        compactSitupEv.faultTimestampMs !== null
+        ? compactSitupEv.faultTimestampMs
+        : getAttemptPeakMs(compactAttempt)
+      : compactEvidence !== null
+        ? compactAttempt.outcome === RepOutcome.REJECTED_REP &&
+          compactEvidence.faultTimestampMs !== null
+          ? compactEvidence.faultTimestampMs
+          : (compactEvidence.maxDepthTimestampMs ?? compactEvidence.completionTimestampMs)
+        : null
+    : null
 
   useEffect(() => {
     const ctrl = miniCtrlRef.current
@@ -210,7 +264,11 @@ export function RepTimelineSvg({ attempts, dict, sourceVideoFile = null }: RepTi
     .join(' ')
 
   const pinned = attempts.find((a) => a.seq === pinnedSeq) ?? attempts[0]
-  const evidenceView = resolveAttemptEvidenceView(pinned, Boolean(sourceVideoFile))
+  const pinnedIsSitup = isSitupAttemptRecord(pinned) || exerciseId === 'situp'
+  const pinnedSitup = isSitupAttemptRecord(pinned) ? pinned : null
+  const evidenceView = !isSitupAttemptRecord(pinned)
+    ? resolveAttemptEvidenceView(pinned, Boolean(sourceVideoFile))
+    : null
   const yTicks = [0, maxDurSec / 2, maxDurSec]
 
   const selectAndFocusIndex = (nextIdx: number) => {
@@ -225,7 +283,7 @@ export function RepTimelineSvg({ attempts, dict, sourceVideoFile = null }: RepTi
     ? attempts.findIndex((a) => a.seq === compactAttempt.seq)
     : -1
   const previewWidth = Math.min(272, Math.max(220, containerWidth - 16))
-  const previewHeight = sourceVideoFile && compactEvidence && !compactEvidence.isLegacy ? 142 : 112
+  const previewHeight = sourceVideoFile && compactHasEvidence ? 142 : 112
   const compactPos =
     compactIdx >= 0 && compactAttempt
       ? computeCompactPreviewPosition({
@@ -335,9 +393,10 @@ export function RepTimelineSvg({ attempts, dict, sourceVideoFile = null }: RepTi
             const x = xOf(idx)
             const y = yOf(a.durationMs / 1000)
             const isPinned = a.seq === pinned.seq
+            const quality = getAttemptQuality(a)
             const isBorderline =
-              a.depthQuality === DepthQuality.BORDERLINE_PARALLEL ||
-              a.depthQuality === DepthQuality.BORDERLINE_SHALLOW
+              quality === DepthQuality.BORDERLINE_PARALLEL ||
+              quality === DepthQuality.BORDERLINE_SHALLOW
             const color = outcomeColor(a.outcome)
 
             return (
@@ -453,7 +512,7 @@ export function RepTimelineSvg({ attempts, dict, sourceVideoFile = null }: RepTi
           })}
         </svg>
 
-        {compactAttempt && compactEvidence && compactPos && (
+        {compactAttempt && compactPos && (
           <div
             className="timeline-compact-preview"
             role="dialog"
@@ -477,10 +536,10 @@ export function RepTimelineSvg({ attempts, dict, sourceVideoFile = null }: RepTi
                 >
                   {dict.outcomes[compactAttempt.outcome]}
                 </span>
-                {(compactEvidence.depthQuality === DepthQuality.BORDERLINE_PARALLEL ||
-                  compactEvidence.depthQuality === DepthQuality.BORDERLINE_SHALLOW) && (
+                {(getAttemptQuality(compactAttempt) === DepthQuality.BORDERLINE_PARALLEL ||
+                  getAttemptQuality(compactAttempt) === DepthQuality.BORDERLINE_SHALLOW) && (
                   <span className="status-tag amber">
-                    {dict.depthQualities[compactEvidence.depthQuality]}
+                    {dict.depthQualities[getAttemptQuality(compactAttempt)]}
                   </span>
                 )}
               </div>
@@ -498,7 +557,7 @@ export function RepTimelineSvg({ attempts, dict, sourceVideoFile = null }: RepTi
             </div>
 
             <div className="timeline-compact-body">
-              {sourceVideoFile && !compactEvidence.isLegacy && (
+              {sourceVideoFile && compactHasEvidence && (
                 <canvas ref={miniCanvasRef} className="timeline-compact-thumb" />
               )}
               <div className="timeline-compact-meta">
@@ -506,13 +565,12 @@ export function RepTimelineSvg({ attempts, dict, sourceVideoFile = null }: RepTi
                   {formatTimestampMs(compactSeekMs)}
                 </div>
                 <div style={{ fontSize: 11.5, color: '#c0c8d4', lineHeight: 1.35 }}>
-                  {compactEvidence.unscoredReason
-                    ? dict.unscoredReasons[compactEvidence.unscoredReason]
-                    : dict.reasons[compactAttempt.reasonCode]}
+                  {getAttemptReasonText(compactAttempt, dict)}
                 </div>
                 <div className="tabular" style={{ fontSize: 11, color: '#939faf' }}>
-                  {Math.round(compactAttempt.minKneeAngleDeg)}° ·{' '}
-                  {compactAttempt.minDescentRatio.toFixed(2)}
+                  {isSitupAttemptRecord(compactAttempt)
+                    ? `+${Math.round(compactAttempt.peakTrunkElevationDeg)}° · Hip ${Math.round(compactAttempt.minHipAngleDeg)}° · ${compactAttempt.minShoulderKneeRatio.toFixed(2)}`
+                    : `${Math.round(compactAttempt.minKneeAngleDeg)}° · ${compactAttempt.minDescentRatio.toFixed(2)}`}
                 </div>
               </div>
             </div>
@@ -523,160 +581,332 @@ export function RepTimelineSvg({ attempts, dict, sourceVideoFile = null }: RepTi
         )}
       </div>
 
-      <div className="inspector-box" aria-live="polite">
-        <div>
-          <span>{dict.repSeqLabel}</span>
-          <strong className="tabular">#{pinned.seq}</strong>
-        </div>
-        <div>
-          <span>{dict.repOutcomeLabel}</span>
-          <strong style={{ color: outcomeColor(pinned.outcome) }}>
-            {dict.outcomes[pinned.outcome]}
-          </strong>
-        </div>
-        <div>
-          <span>{dict.repTimestampLabel}</span>
-          <strong className="tabular">
-            {formatTimestampMs(evidenceView.maxDepthTimestampMs ?? evidenceView.completionTimestampMs)}
-          </strong>
-        </div>
-        <div>
-          <span>{dict.repDurationLabel}</span>
-          <strong className="tabular">{formatSeconds(pinned.durationMs)}</strong>
-        </div>
-        <div>
-          <span>{dict.repDepthLabel}</span>
-          <strong>{dict.depths[pinned.depthTier]}</strong>
-        </div>
-        <div>
-          <span>{dict.repQualityLabel}</span>
-          <strong
-            style={{
-              color:
-                evidenceView.depthQuality === DepthQuality.BORDERLINE_PARALLEL ||
-                evidenceView.depthQuality === DepthQuality.BORDERLINE_SHALLOW
-                  ? '#ffb020'
-                  : evidenceView.depthQuality === DepthQuality.CLEAR_PASS
-                    ? '#c8ff2e'
-                    : undefined,
-            }}
-          >
-            {dict.depthQualities[evidenceView.depthQuality]}
-          </strong>
-        </div>
-        <div>
-          <span>{dict.repMinAngleLabel}</span>
-          <strong className="tabular">{Math.round(pinned.minKneeAngleDeg)}°</strong>
-        </div>
-        <div>
-          <span>{dict.repDepthRatioLabel}</span>
-          <strong className="tabular">
-            {pinned.minDescentRatio.toFixed(2)}
-            <span style={{ display: 'inline', marginLeft: 4, fontSize: 11, color: '#939faf' }}>
-              ({dict.evidenceTargetLabel} {evidenceView.targetDepthRatio.toFixed(2)})
-            </span>
-          </strong>
-        </div>
-        <div>
-          <span>{dict.repConfLabel}</span>
-          <strong className="tabular">{Math.round(evidenceView.landmarkConfidence * 100)}%</strong>
-        </div>
+      {pinnedIsSitup && pinnedSitup ? (
+        <div className="inspector-box" aria-live="polite">
+          <div>
+            <span>{dict.repSeqLabel}</span>
+            <strong className="tabular">#{pinnedSitup.seq}</strong>
+          </div>
+          <div>
+            <span>{dict.repOutcomeLabel}</span>
+            <strong style={{ color: outcomeColor(pinnedSitup.outcome) }}>
+              {dict.outcomes[pinnedSitup.outcome]}
+            </strong>
+          </div>
+          <div>
+            <span>{dict.repTimestampLabel}</span>
+            <strong className="tabular">
+              {formatTimestampMs(
+                pinnedSitup.evidence?.peakElevationTimestampMs ?? pinnedSitup.timestampMs,
+              )}
+            </strong>
+          </div>
+          <div>
+            <span>{dict.repDurationLabel}</span>
+            <strong className="tabular">{formatSeconds(pinnedSitup.durationMs)}</strong>
+          </div>
+          <div>
+            <span>{dict.situpRepRomLabel}</span>
+            <strong>{dict.situpRomTiers[pinnedSitup.romTier]}</strong>
+          </div>
+          <div>
+            <span>{dict.repQualityLabel}</span>
+            <strong
+              style={{
+                color:
+                  getAttemptQuality(pinnedSitup) === DepthQuality.BORDERLINE_PARALLEL ||
+                  getAttemptQuality(pinnedSitup) === DepthQuality.BORDERLINE_SHALLOW
+                    ? '#ffb020'
+                    : getAttemptQuality(pinnedSitup) === DepthQuality.CLEAR_PASS
+                      ? '#c8ff2e'
+                      : undefined,
+              }}
+            >
+              {dict.depthQualities[getAttemptQuality(pinnedSitup)]}
+            </strong>
+          </div>
+          <div>
+            <span>{dict.situpRepPeakElevationLabel}</span>
+            <strong className="tabular">
+              +{Math.round(pinnedSitup.peakTrunkElevationDeg)}°
+              <span style={{ display: 'inline', marginLeft: 4, fontSize: 11, color: '#939faf' }}>
+                ({dict.situpTargetLabel}{' '}
+                {pinnedSitup.evidence?.targetTrunkElevationDeg ?? 54}°)
+              </span>
+            </strong>
+          </div>
+          <div>
+            <span>{dict.situpRepMinHipAngleLabel}</span>
+            <strong className="tabular">{Math.round(pinnedSitup.minHipAngleDeg)}°</strong>
+          </div>
+          <div>
+            <span>{dict.situpRepSkRatioLabel}</span>
+            <strong className="tabular">{pinnedSitup.minShoulderKneeRatio.toFixed(2)}</strong>
+          </div>
+          <div>
+            <span>{dict.repConfLabel}</span>
+            <strong className="tabular">
+              {Math.round(pinnedSitup.meanConfidence * 100)}%
+            </strong>
+          </div>
 
-        <div className="evidence-phase-strip" style={{ gridColumn: '1 / -1' }}>
-          <div>
-            <span>{dict.repStartTsLabel}</span>
-            <strong className="tabular">{formatTimestampMs(evidenceView.startTimestampMs)}</strong>
+          {pinnedSitup.evidence && (
+            <div className="evidence-phase-strip" style={{ gridColumn: '1 / -1' }}>
+              <div>
+                <span>{dict.repStartTsLabel}</span>
+                <strong className="tabular">
+                  {formatTimestampMs(pinnedSitup.evidence.startTimestampMs)}
+                </strong>
+              </div>
+              <div>
+                <span>{dict.situpPeakTsLabel}</span>
+                <strong className="tabular">
+                  {formatTimestampMs(pinnedSitup.evidence.peakElevationTimestampMs)}
+                </strong>
+              </div>
+              <div>
+                <span>{dict.situpReturnTsLabel}</span>
+                <strong className="tabular">
+                  {formatTimestampMs(pinnedSitup.evidence.returnStartTimestampMs)}
+                </strong>
+              </div>
+              <div>
+                <span>{dict.repCompletionTsLabel}</span>
+                <strong className="tabular">
+                  {formatTimestampMs(pinnedSitup.evidence.completionTimestampMs)}
+                </strong>
+              </div>
+              {pinnedSitup.evidence.faultTimestampMs !== null && (
+                <div>
+                  <span>{dict.repFaultTsLabel}</span>
+                  <strong
+                    className="tabular"
+                    style={{
+                      color:
+                        pinnedSitup.outcome === RepOutcome.UNSCORED_TRACKING_LOSS
+                          ? '#4dc9ff'
+                          : '#ffb020',
+                    }}
+                  >
+                    {formatTimestampMs(pinnedSitup.evidence.faultTimestampMs)}
+                  </strong>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div style={{ gridColumn: '1 / -1' }}>
+            <span>{dict.situpReasons[pinnedSitup.reasonCode]}</span>
+            {pinnedSitup.evidence?.unscoredReason && (
+              <div className="muted-note" style={{ color: '#4dc9ff', marginTop: 4 }}>
+                {dict.unscoredReasons[pinnedSitup.evidence.unscoredReason]}
+              </div>
+            )}
+            {pinnedSitup.tempoNote === 'FAST_TEMPO' && (
+              <div className="muted-note" style={{ color: '#4dc9ff', marginTop: 4 }}>
+                {dict.repFastTempoNote}
+              </div>
+            )}
+            {pinnedSitup.tempoNote === 'SLOW_TEMPO' && (
+              <div className="muted-note" style={{ marginTop: 4 }}>
+                {dict.repSlowTempoNote}
+              </div>
+            )}
           </div>
-          <div>
-            <span>{dict.repMaxDepthTsLabel}</span>
-            <strong className="tabular">
-              {formatTimestampMs(evidenceView.maxDepthTimestampMs)}
-            </strong>
+
+          <div style={{ gridColumn: '1 / -1' }}>
+            {sourceVideoFile && pinnedSitup.evidence ? (
+              <RepEvidencePreview
+                exerciseId="situp"
+                sourceVideoFile={sourceVideoFile}
+                maxDepthTimestampMs={pinnedSitup.evidence.peakElevationTimestampMs}
+                faultTimestampMs={pinnedSitup.evidence.faultTimestampMs}
+                startTimestampMs={pinnedSitup.evidence.startTimestampMs}
+                completionTimestampMs={pinnedSitup.evidence.completionTimestampMs}
+                isRejected={pinnedSitup.outcome === RepOutcome.REJECTED_REP}
+                isUnscored={pinnedSitup.outcome === RepOutcome.UNSCORED_TRACKING_LOSS}
+                minKneeAngleDeg={pinnedSitup.minHipAngleDeg}
+                measuredRatio={pinnedSitup.minShoulderKneeRatio}
+                targetDepthRatio={0.68}
+                calibratedSpan={null}
+                maxDepthPose={pinnedSitup.evidence.maxDepthPose}
+                faultPose={pinnedSitup.evidence.faultPose}
+                maxDepthSelectionReason={pinnedSitup.evidence.peakSelectionReason ?? null}
+                faultSelectionReason={pinnedSitup.evidence.faultSelectionReason ?? null}
+                unscoredReason={pinnedSitup.evidence.unscoredReason ?? null}
+                trackingLossEndTimestampMs={
+                  pinnedSitup.evidence.trackingLossEndTimestampMs ?? null
+                }
+                situpMetricPill={`+${Math.round(pinnedSitup.peakTrunkElevationDeg)}° · Hip ${Math.round(pinnedSitup.minHipAngleDeg)}° · S-K ${pinnedSitup.minShoulderKneeRatio.toFixed(2)}`}
+                dict={dict}
+              />
+            ) : (
+              <p className="muted-note">
+                {pinnedSitup.evidence ? dict.evidenceTimestampsOnlyNote : dict.evidenceLegacyNote}
+              </p>
+            )}
           </div>
-          <div>
-            <span>{dict.repAscentTsLabel}</span>
-            <strong className="tabular">{formatTimestampMs(evidenceView.ascentTimestampMs)}</strong>
-          </div>
-          <div>
-            <span>{dict.repCompletionTsLabel}</span>
-            <strong className="tabular">
-              {formatTimestampMs(evidenceView.completionTimestampMs)}
-            </strong>
-          </div>
-          {evidenceView.faultTimestampMs !== null && (
+        </div>
+      ) : (
+        evidenceView &&
+        !isSitupAttemptRecord(pinned) && (
+          <div className="inspector-box" aria-live="polite">
             <div>
-              <span>{dict.repFaultTsLabel}</span>
-              <strong
-                className="tabular"
-                style={{
-                  color:
-                    pinned.outcome === RepOutcome.UNSCORED_TRACKING_LOSS ? '#4dc9ff' : '#ffb020',
-                }}
-              >
-                {formatTimestampMs(evidenceView.faultTimestampMs)}
+              <span>{dict.repSeqLabel}</span>
+              <strong className="tabular">#{pinned.seq}</strong>
+            </div>
+            <div>
+              <span>{dict.repOutcomeLabel}</span>
+              <strong style={{ color: outcomeColor(pinned.outcome) }}>
+                {dict.outcomes[pinned.outcome]}
               </strong>
             </div>
-          )}
-        </div>
+            <div>
+              <span>{dict.repTimestampLabel}</span>
+              <strong className="tabular">
+                {formatTimestampMs(evidenceView.maxDepthTimestampMs ?? evidenceView.completionTimestampMs)}
+              </strong>
+            </div>
+            <div>
+              <span>{dict.repDurationLabel}</span>
+              <strong className="tabular">{formatSeconds(pinned.durationMs)}</strong>
+            </div>
+            <div>
+              <span>{dict.repDepthLabel}</span>
+              <strong>{dict.depths[pinned.depthTier]}</strong>
+            </div>
+            <div>
+              <span>{dict.repQualityLabel}</span>
+              <strong
+                style={{
+                  color:
+                    evidenceView.depthQuality === DepthQuality.BORDERLINE_PARALLEL ||
+                    evidenceView.depthQuality === DepthQuality.BORDERLINE_SHALLOW
+                      ? '#ffb020'
+                      : evidenceView.depthQuality === DepthQuality.CLEAR_PASS
+                        ? '#c8ff2e'
+                        : undefined,
+                }}
+              >
+                {dict.depthQualities[evidenceView.depthQuality]}
+              </strong>
+            </div>
+            <div>
+              <span>{dict.repMinAngleLabel}</span>
+              <strong className="tabular">{Math.round(pinned.minKneeAngleDeg)}°</strong>
+            </div>
+            <div>
+              <span>{dict.repDepthRatioLabel}</span>
+              <strong className="tabular">
+                {pinned.minDescentRatio.toFixed(2)}
+                <span style={{ display: 'inline', marginLeft: 4, fontSize: 11, color: '#939faf' }}>
+                  ({dict.evidenceTargetLabel} {evidenceView.targetDepthRatio.toFixed(2)})
+                </span>
+              </strong>
+            </div>
+            <div>
+              <span>{dict.repConfLabel}</span>
+              <strong className="tabular">{Math.round(evidenceView.landmarkConfidence * 100)}%</strong>
+            </div>
 
-        <div style={{ gridColumn: '1 / -1' }}>
-          <span>{dict.reasons[pinned.reasonCode]}</span>
-          {evidenceView.depthQuality === DepthQuality.BORDERLINE_PARALLEL && (
-            <div className="muted-note" style={{ color: '#ffb020', marginTop: 4 }}>
-              {dict.borderlinePassNote}
+            <div className="evidence-phase-strip" style={{ gridColumn: '1 / -1' }}>
+              <div>
+                <span>{dict.repStartTsLabel}</span>
+                <strong className="tabular">{formatTimestampMs(evidenceView.startTimestampMs)}</strong>
+              </div>
+              <div>
+                <span>{dict.repMaxDepthTsLabel}</span>
+                <strong className="tabular">
+                  {formatTimestampMs(evidenceView.maxDepthTimestampMs)}
+                </strong>
+              </div>
+              <div>
+                <span>{dict.repAscentTsLabel}</span>
+                <strong className="tabular">{formatTimestampMs(evidenceView.ascentTimestampMs)}</strong>
+              </div>
+              <div>
+                <span>{dict.repCompletionTsLabel}</span>
+                <strong className="tabular">
+                  {formatTimestampMs(evidenceView.completionTimestampMs)}
+                </strong>
+              </div>
+              {evidenceView.faultTimestampMs !== null && (
+                <div>
+                  <span>{dict.repFaultTsLabel}</span>
+                  <strong
+                    className="tabular"
+                    style={{
+                      color:
+                        pinned.outcome === RepOutcome.UNSCORED_TRACKING_LOSS ? '#4dc9ff' : '#ffb020',
+                    }}
+                  >
+                    {formatTimestampMs(evidenceView.faultTimestampMs)}
+                  </strong>
+                </div>
+              )}
             </div>
-          )}
-          {evidenceView.depthQuality === DepthQuality.BORDERLINE_SHALLOW && (
-            <div className="muted-note" style={{ color: '#ffb020', marginTop: 4 }}>
-              {dict.borderlineShallowNote}
-            </div>
-          )}
-          {evidenceView.unscoredReason && (
-            <div className="muted-note" style={{ color: '#4dc9ff', marginTop: 4 }}>
-              {dict.unscoredReasons[evidenceView.unscoredReason]}
-            </div>
-          )}
-          {pinned.tempoNote === 'FAST_TEMPO' && (
-            <div className="muted-note" style={{ color: '#4dc9ff', marginTop: 4 }}>
-              {dict.repFastTempoNote}
-            </div>
-          )}
-          {pinned.tempoNote === 'SLOW_TEMPO' && (
-            <div className="muted-note" style={{ marginTop: 4 }}>
-              {dict.repSlowTempoNote}
-            </div>
-          )}
-        </div>
 
-        <div style={{ gridColumn: '1 / -1' }}>
-          {sourceVideoFile && !evidenceView.isLegacy && evidenceView.maxDepthTimestampMs !== null ? (
-            <RepEvidencePreview
-              sourceVideoFile={sourceVideoFile}
-              maxDepthTimestampMs={evidenceView.maxDepthTimestampMs}
-              faultTimestampMs={evidenceView.faultTimestampMs}
-              startTimestampMs={evidenceView.startTimestampMs}
-              completionTimestampMs={evidenceView.completionTimestampMs}
-              isRejected={pinned.outcome === RepOutcome.REJECTED_REP}
-              isUnscored={pinned.outcome === RepOutcome.UNSCORED_TRACKING_LOSS}
-              minKneeAngleDeg={evidenceView.minKneeAngleDeg}
-              measuredRatio={evidenceView.effectiveMinDescentRatio}
-              targetDepthRatio={evidenceView.targetDepthRatio}
-              calibratedSpan={evidenceView.calibratedSpan}
-              maxDepthPose={evidenceView.maxDepthPose}
-              faultPose={evidenceView.faultPose}
-              maxDepthSelectionReason={evidenceView.maxDepthSelectionReason}
-              faultSelectionReason={evidenceView.faultSelectionReason}
-              unscoredReason={evidenceView.unscoredReason}
-              trackingLossEndTimestampMs={evidenceView.trackingLossEndTimestampMs}
-              dict={dict}
-            />
-          ) : (
-            <p className="muted-note">
-              {evidenceView.isLegacy ? dict.evidenceLegacyNote : dict.evidenceTimestampsOnlyNote}
-            </p>
-          )}
-        </div>
-      </div>
+            <div style={{ gridColumn: '1 / -1' }}>
+              <span>{dict.reasons[pinned.reasonCode]}</span>
+              {evidenceView.depthQuality === DepthQuality.BORDERLINE_PARALLEL && (
+                <div className="muted-note" style={{ color: '#ffb020', marginTop: 4 }}>
+                  {dict.borderlinePassNote}
+                </div>
+              )}
+              {evidenceView.depthQuality === DepthQuality.BORDERLINE_SHALLOW && (
+                <div className="muted-note" style={{ color: '#ffb020', marginTop: 4 }}>
+                  {dict.borderlineShallowNote}
+                </div>
+              )}
+              {evidenceView.unscoredReason && (
+                <div className="muted-note" style={{ color: '#4dc9ff', marginTop: 4 }}>
+                  {dict.unscoredReasons[evidenceView.unscoredReason]}
+                </div>
+              )}
+              {pinned.tempoNote === 'FAST_TEMPO' && (
+                <div className="muted-note" style={{ color: '#4dc9ff', marginTop: 4 }}>
+                  {dict.repFastTempoNote}
+                </div>
+              )}
+              {pinned.tempoNote === 'SLOW_TEMPO' && (
+                <div className="muted-note" style={{ marginTop: 4 }}>
+                  {dict.repSlowTempoNote}
+                </div>
+              )}
+            </div>
+
+            <div style={{ gridColumn: '1 / -1' }}>
+              {sourceVideoFile && !evidenceView.isLegacy && evidenceView.maxDepthTimestampMs !== null ? (
+                <RepEvidencePreview
+                  exerciseId="squat"
+                  sourceVideoFile={sourceVideoFile}
+                  maxDepthTimestampMs={evidenceView.maxDepthTimestampMs}
+                  faultTimestampMs={evidenceView.faultTimestampMs}
+                  startTimestampMs={evidenceView.startTimestampMs}
+                  completionTimestampMs={evidenceView.completionTimestampMs}
+                  isRejected={pinned.outcome === RepOutcome.REJECTED_REP}
+                  isUnscored={pinned.outcome === RepOutcome.UNSCORED_TRACKING_LOSS}
+                  minKneeAngleDeg={evidenceView.minKneeAngleDeg}
+                  measuredRatio={evidenceView.effectiveMinDescentRatio}
+                  targetDepthRatio={evidenceView.targetDepthRatio}
+                  calibratedSpan={evidenceView.calibratedSpan}
+                  maxDepthPose={evidenceView.maxDepthPose}
+                  faultPose={evidenceView.faultPose}
+                  maxDepthSelectionReason={evidenceView.maxDepthSelectionReason}
+                  faultSelectionReason={evidenceView.faultSelectionReason}
+                  unscoredReason={evidenceView.unscoredReason}
+                  trackingLossEndTimestampMs={evidenceView.trackingLossEndTimestampMs}
+                  dict={dict}
+                />
+              ) : (
+                <p className="muted-note">
+                  {evidenceView.isLegacy ? dict.evidenceLegacyNote : dict.evidenceTimestampsOnlyNote}
+                </p>
+              )}
+            </div>
+          </div>
+        )
+      )}
     </section>
   )
 }

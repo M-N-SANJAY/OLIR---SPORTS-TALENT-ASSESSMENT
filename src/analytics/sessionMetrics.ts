@@ -18,7 +18,7 @@ export interface SessionSummaryMetrics {
   /** 100 minus coefficient of variation (%), clamped 0..100; null if < 2 valid reps. */
   tempoConsistencyPct: number | null
   validDurationCvPct: number | null
-  reasonBreakdown: Partial<Record<RepReasonCode, number>>
+  reasonBreakdown: Partial<Record<string, number>>
 }
 
 export type VideoAnalysisStatus =
@@ -31,6 +31,8 @@ export type VideoAnalysisStatus =
 
 export type VideoFailureReason =
   | 'NO_STABLE_STANDING_POSE'
+  | 'NO_STABLE_SUPINE_POSE'
+  | 'FRONTAL_VIEW_UNSUITABLE'
   | 'FULL_BODY_NOT_VISIBLE'
   | 'DISTANCE_UNSUITABLE'
   | 'LOW_LIGHT_OR_CONFIDENCE'
@@ -47,6 +49,9 @@ export type VideoCalibrationMode =
   | 'STANDING_LEAD_IN'
   | 'RECOVERED_UPRIGHT_HOLD'
   | 'INTER_REP_UPRIGHT_PLATEAUS'
+  | 'SUPINE_LEAD_IN'
+  | 'RECOVERED_SUPINE_HOLD'
+  | 'INTER_REP_SUPINE_PLATEAUS'
   | 'NONE'
 
 export interface UploadedVideoAnalysisReport {

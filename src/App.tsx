@@ -3,6 +3,14 @@ import { formatClock, type StoredWorkoutSession } from './analytics/sessionMetri
 import { AudioEngine } from './coaching/audioEngine'
 import { CuePriority, EarconKind, type CoachingCueId } from './coaching/phraseCatalog'
 import type { CameraFacingMode } from './cv/cameraLifecycle'
+import type { ExerciseAttemptBase, ExerciseId } from './exercises/contract'
+import { defaultExerciseRegistry } from './exercises/registry'
+import {
+  isSitupAttemptRecord,
+  isSitupMeasurements,
+  SitupPhase,
+  SitupReasonCode,
+} from './exercises/situp/situpTypes'
 import {
   squatExerciseModule,
   toSquatStepResult,
@@ -15,8 +23,8 @@ import {
   SquatPhase,
   WorkoutMode,
   type PoseFrameInput,
+  type RepAttemptRecord,
   type RuntimeTelemetry,
-  type SquatStepResult,
 } from './exercises/types'
 import { en } from './i18n/en'
 import { ta } from './i18n/ta'
@@ -31,7 +39,7 @@ import {
   recoverDraftToSession,
   saveSettings,
 } from './storage/sessionStore'
-import { PoseStageCanvas } from './ui/PoseStageCanvas'
+import { PoseStageCanvas, type StageOverlayStep } from './ui/PoseStageCanvas'
 import { ReadinessChecklist } from './ui/ReadinessChecklist'
 import { SessionResultsView } from './ui/SessionResultsView'
 import { SetupGuideSvg } from './ui/SetupGuideSvg'
@@ -49,21 +57,45 @@ import {
   type WorkoutViewState,
 } from './workout/workoutSessionController'
 
-function cueForBlockingGate(step: SquatStepResult): CoachingCueId | null {
-  const gate = step.readiness.primaryBlockingGate
+function cueForBlockingGate(
+  exerciseId: ExerciseId,
+  readiness: { primaryBlockingGate: ReadinessGateId | null; lightingLow: boolean; distanceFeedback: DistanceFeedback },
+): CoachingCueId | null {
+  const gate = readiness.primaryBlockingGate
   if (gate === ReadinessGateId.SINGLE_ATHLETE_FOREGROUND) return 'cue_second_person'
   if (gate === ReadinessGateId.CONFIDENCE_AND_LIGHTING_OK) {
-    return step.readiness.lightingLow ? 'setup_lighting' : 'cue_tracking_paused'
+    return readiness.lightingLow ? 'setup_lighting' : 'cue_tracking_paused'
   }
   if (gate === ReadinessGateId.DISTANCE_OK) {
-    return step.readiness.distanceFeedback === DistanceFeedback.TOO_CLOSE
+    return readiness.distanceFeedback === DistanceFeedback.TOO_CLOSE
       ? 'setup_move_back'
       : 'setup_move_closer'
+  }
+  if (gate === ReadinessGateId.VIEWPOINT_SUITABLE && exerciseId === 'situp') {
+    return 'situp_setup_side_view'
   }
   if (gate === ReadinessGateId.FULL_BODY_FRAMED || gate === ReadinessGateId.PERSON_DETECTED) {
     return 'setup_frame_full'
   }
   return null
+}
+
+function cueForSitupRejection(reason: SitupReasonCode): CoachingCueId {
+  switch (reason) {
+    case SitupReasonCode.MICRO_CRUNCH:
+    case SitupReasonCode.PARTIAL_SITUP:
+      return 'cue_situp_higher'
+    case SitupReasonCode.GLUTE_BRIDGE:
+      return 'cue_situp_no_bridge'
+    case SitupReasonCode.EXCESSIVE_FOOT_LIFT:
+      return 'cue_situp_keep_feet_down'
+    case SitupReasonCode.KIPPING_MOMENTUM:
+      return 'cue_situp_control_momentum'
+    case SitupReasonCode.INCOMPLETE_RETURN:
+      return 'cue_situp_return_supine'
+    default:
+      return 'cue_tracking_paused'
+  }
 }
 
 function cueForRejection(reason: RepReasonCode): CoachingCueId {
@@ -84,12 +116,19 @@ function cueForRejection(reason: RepReasonCode): CoachingCueId {
 
 export default function App() {
   const [controller] = useState(
-    () => new WorkoutSessionController(defaultSessionStore, squatExerciseModule),
+    () =>
+      new WorkoutSessionController<unknown, ExerciseAttemptBase, unknown, string, unknown>(
+        defaultSessionStore,
+        squatExerciseModule,
+      ),
   )
   const [audioEngine] = useState(() => new AudioEngine(false))
   const [wakeLock] = useState(() => new ScreenWakeLockManager())
 
-  const [viewState, setViewState] = useState<WorkoutViewState>(() => controller.getState())
+  const [viewState, setViewState] = useState<
+    WorkoutViewState<string, ExerciseAttemptBase, unknown>
+  >(() => controller.getState())
+  const [loadingExercise, setLoadingExercise] = useState(false)
   const [lang, setLang] = useState<Language>('en')
   const [muted, setMuted] = useState(false)
   const [athleteName, setAthleteName] = useState('')
@@ -116,8 +155,8 @@ export default function App() {
     'default',
   )
 
-  const [sessions, setSessions] = useState<StoredWorkoutSession[]>([])
-  const [selectedSession, setSelectedSession] = useState<StoredWorkoutSession | null>(null)
+  const [sessions, setSessions] = useState<StoredWorkoutSession<ExerciseAttemptBase>[]>([])
+  const [selectedSession, setSelectedSession] = useState<StoredWorkoutSession<ExerciseAttemptBase> | null>(null)
   const [toast, setToast] = useState<string | null>(null)
 
   const dict = lang === 'ta' ? ta : en
@@ -372,14 +411,114 @@ export default function App() {
       frame: PoseFrameInput,
       frameEpoch: number,
       telemetry: RuntimeTelemetry,
-    ): SquatStepResult | null => {
+    ): StageOverlayStep | null => {
       const nowWall = Date.now()
       const nowPerf = performance.now()
       const res = controller.processPoseFrame(frame, frameEpoch, nowWall, nowPerf, telemetry)
       if (!res.accepted || !res.step) return null
 
-      const step = toSquatStepResult(res.step)
       const arbiter = controller.getArbiter()
+      const activeExercise = res.step.exerciseId
+
+      if (activeExercise === 'situp') {
+        const situpMeas = isSitupMeasurements(res.step.measurements)
+          ? res.step.measurements
+          : null
+        const overlayStep: StageOverlayStep = {
+          phase: res.step.phase,
+          romProgress: res.step.cycleProgress,
+          activeLeg: situpMeas?.activeLeg ?? 'NONE',
+          readiness: { primaryPoseIndex: res.step.readiness.primaryPoseIndex },
+        }
+
+        if (res.newlyCalibrated) {
+          audioEngine.playEarcon(EarconKind.CALIBRATED)
+          audioEngine.speakCue('situp_calib_done', dict.cues.situp_calib_done, lang)
+          setActiveCueText(dict.cues.situp_calib_done)
+          setActiveCueTone('lime')
+          return overlayStep
+        }
+
+        if (res.repEvent && isSitupAttemptRecord(res.repEvent)) {
+          const ev = res.repEvent
+          if (ev.outcome === RepOutcome.ACCEPTED_REP) {
+            audioEngine.playEarcon(
+              ev.reasonCode === SitupReasonCode.VALID_FULL_SITUP
+                ? EarconKind.BELOW_PARALLEL
+                : EarconKind.VALID_REP,
+            )
+            if (ev.tempoNote === 'FAST_TEMPO') {
+              setActiveCueText(dict.repFastTempoNote)
+              setActiveCueTone('cyan')
+            } else {
+              setActiveCueText(dict.situpReasons[ev.reasonCode])
+              setActiveCueTone('lime')
+            }
+          } else if (ev.outcome === RepOutcome.REJECTED_REP) {
+            audioEngine.playEarcon(EarconKind.REJECTED_REP)
+            const cueId = cueForSitupRejection(ev.reasonCode)
+            const arb = arbiter.evaluate(
+              {
+                cueId,
+                priority: CuePriority.FORM_CORRECTION,
+                timestampMs: nowPerf,
+                isFormCorrection: true,
+                forceSpeak: true,
+              },
+              { trackingConfident: res.step.confidence >= 0.5 },
+            )
+            setActiveCueText(dict.situpReasons[ev.reasonCode])
+            setActiveCueTone('amber')
+            if (arb) {
+              audioEngine.speakCue(cueId, dict.cues[cueId], lang)
+            }
+          } else {
+            audioEngine.playEarcon(EarconKind.TRACKING_PAUSE)
+            setActiveCueText(dict.situpReasons.TRACKING_LOSS_ABORT)
+            setActiveCueTone('cyan')
+          }
+          return overlayStep
+        }
+
+        if (res.step.phase === SitupPhase.WAITING_READINESS) {
+          const cueId = cueForBlockingGate('situp', res.step.readiness)
+          if (cueId) {
+            const arb = arbiter.evaluate(
+              { cueId, priority: CuePriority.SAFETY_FRAME, timestampMs: nowPerf },
+              { trackingConfident: true },
+            )
+            setActiveCueText(dict.cues[cueId])
+            setActiveCueTone('amber')
+            if (arb) audioEngine.speakCue(cueId, dict.cues[cueId], lang)
+          }
+        } else if (res.step.phase === SitupPhase.SUPINE_CALIBRATING) {
+          const reason = situpMeas?.calibrationBlockReason ?? null
+          setActiveCueText(
+            reason ? dict.situpCalibrationBlockReasons[reason] : dict.cues.situp_calib_ready,
+          )
+          setActiveCueTone(reason ? 'amber' : 'cyan')
+        } else if (res.step.phase === SitupPhase.PAUSED_UNCERTAIN) {
+          const cueId: CoachingCueId =
+            res.step.trackingPausedReason === 'SECOND_PERSON'
+              ? 'cue_second_person'
+              : res.step.trackingPausedReason === 'LOW_LIGHT'
+                ? 'setup_lighting'
+                : 'cue_tracking_paused'
+          const arb = arbiter.evaluate(
+            { cueId, priority: CuePriority.TRACKING, timestampMs: nowPerf },
+            { trackingConfident: false },
+          )
+          setActiveCueText(dict.cues[cueId])
+          setActiveCueTone('cyan')
+          if (arb) audioEngine.speakCue(cueId, dict.cues[cueId], lang)
+        }
+
+        return overlayStep
+      }
+
+      const step = toSquatStepResult(
+        res.step as Parameters<typeof toSquatStepResult>[0],
+      )
 
       if (res.newlyCalibrated) {
         audioEngine.playEarcon(EarconKind.CALIBRATED)
@@ -390,7 +529,7 @@ export default function App() {
       }
 
       if (res.repEvent) {
-        const ev = res.repEvent
+        const ev = res.repEvent as RepAttemptRecord
         if (ev.outcome === RepOutcome.ACCEPTED_REP) {
           audioEngine.playEarcon(
             ev.reasonCode === RepReasonCode.VALID_BELOW_PARALLEL
@@ -443,7 +582,7 @@ export default function App() {
       }
 
       if (step.phase === SquatPhase.UNREADY) {
-        const cueId = cueForBlockingGate(step)
+        const cueId = cueForBlockingGate('squat', step.readiness)
         if (cueId) {
           const arb = arbiter.evaluate(
             { cueId, priority: CuePriority.SAFETY_FRAME, timestampMs: nowPerf },
@@ -474,8 +613,39 @@ export default function App() {
 
       return step
     },
-    [audioEngine, controller, dict.cues, dict.reasons, dict.repFastTempoNote, lang],
+    [
+      audioEngine,
+      controller,
+      dict.cues,
+      dict.reasons,
+      dict.repFastTempoNote,
+      dict.situpCalibrationBlockReasons,
+      dict.situpReasons,
+      lang,
+    ],
   )
+
+  const handleSelectExercise = async (targetId: 'squat' | 'situp') => {
+    const state = controller.getState()
+    if (state.source !== null || pendingVideoFile !== null || state.exerciseId === targetId) return
+    if (targetId === 'squat') {
+      controller.setExerciseModule(squatExerciseModule)
+      setActiveCueText(dict.cues.waiting_camera)
+      setActiveCueTone('default')
+      return
+    }
+    setLoadingExercise(true)
+    try {
+      const mod = await defaultExerciseRegistry.load('situp')
+      controller.setExerciseModule(mod)
+      setActiveCueText(dict.cues.situp_calib_ready)
+      setActiveCueTone('default')
+    } catch {
+      showToast(dict.cameraErrors.UNKNOWN)
+    } finally {
+      setLoadingExercise(false)
+    }
+  }
 
   const handleStartWebcam = () => {
     setPendingVideoFile(null)
@@ -483,7 +653,9 @@ export default function App() {
     setCameraReacquiring(false)
     setVideoAspect('landscape')
     controller.startSession('webcam', viewState.mode, Date.now(), performance.now())
-    setActiveCueText(dict.cues.setup_ready)
+    setActiveCueText(
+      controller.getExerciseId() === 'situp' ? dict.cues.situp_calib_ready : dict.cues.setup_ready,
+    )
     setActiveCueTone('default')
     setActiveTab('workout')
   }
@@ -520,13 +692,14 @@ export default function App() {
         reason: validation.reason,
         videoDurationMs: 0,
       })
+      const activeModule = controller.getExerciseModule()
       const failedSession = buildUploadedVideoSession({
         sessionId: crypto.randomUUID(),
         athleteName,
         language: lang,
         mode: viewState.mode,
-        exerciseId: squatExerciseModule.id,
-        protocolVersion: squatExerciseModule.protocolVersion,
+        exerciseId: activeModule.id,
+        protocolVersion: activeModule.protocolVersion,
         analysis: { report, attempts: [], baseline: null },
         telemetry: createEmptyTelemetry(),
       })
@@ -547,7 +720,7 @@ export default function App() {
   }
 
   const handleUploadedVideoComplete = useCallback(
-    async (session: StoredWorkoutSession, sourceFile: File) => {
+    async (session: StoredWorkoutSession<ExerciseAttemptBase>, sourceFile: File) => {
       setPendingVideoFile(null)
       setSelectedSession(session)
       setEphemeralVideo(
@@ -600,7 +773,9 @@ export default function App() {
 
   const handleRecalibrate = () => {
     controller.recalibrate(performance.now())
-    setActiveCueText(dict.cues.setup_ready)
+    setActiveCueText(
+      controller.getExerciseId() === 'situp' ? dict.cues.situp_calib_ready : dict.cues.setup_ready,
+    )
     setActiveCueTone('cyan')
   }
 
@@ -612,16 +787,18 @@ export default function App() {
       setCameraReacquiring(true)
       setReacquireToken((prev) => prev + 1)
     }
-    setActiveCueText(dict.cues.setup_ready)
+    setActiveCueText(
+      controller.getExerciseId() === 'situp' ? dict.cues.situp_calib_ready : dict.cues.setup_ready,
+    )
     setActiveCueTone('default')
   }
 
-  const handleExportJson = (session: StoredWorkoutSession) => {
+  const handleExportJson = (session: StoredWorkoutSession<ExerciseAttemptBase>) => {
     const blob = new Blob([JSON.stringify(session, null, 2)], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `olir-squat-${session.sessionId.slice(0, 8)}.json`
+    a.download = `olir-${session.exerciseId}-${session.sessionId.slice(0, 8)}.json`
     a.click()
     URL.revokeObjectURL(url)
   }
@@ -638,6 +815,7 @@ export default function App() {
   }
 
   const {
+    exerciseId,
     source,
     mode,
     manualPaused,
@@ -659,13 +837,26 @@ export default function App() {
     descentRatio,
     activeLeg,
     viewpoint,
+    measurements,
     telemetry,
     attempts,
   } = viewState
 
+  const isSitup = exerciseId === 'situp'
+  const situpMeas = isSitupMeasurements(measurements) ? measurements : null
   const romPct = Math.min(100, Math.round(romProgress * 100))
-  const phaseBadgeTone =
-    phase === SquatPhase.BOTTOM_VALIDATED || phase === SquatPhase.READY_STANDING
+  const phaseLabel = isSitup
+    ? (dict.situpPhases[phase as SitupPhase] ?? phase)
+    : (dict.phases[phase as SquatPhase] ?? phase)
+  const phaseBadgeTone = isSitup
+    ? phase === SitupPhase.TOP_VALIDATED || phase === SitupPhase.READY_SUPINE
+      ? 'lime'
+      : phase === SitupPhase.PAUSED_UNCERTAIN || phase === SitupPhase.SUPINE_CALIBRATING
+        ? 'cyan'
+        : phase === SitupPhase.WAITING_READINESS
+          ? 'amber'
+          : ''
+    : phase === SquatPhase.BOTTOM_VALIDATED || phase === SquatPhase.READY_STANDING
       ? 'lime'
       : phase === SquatPhase.PAUSED_UNCERTAIN || phase === SquatPhase.CALIBRATING
         ? 'cyan'
@@ -726,6 +917,28 @@ export default function App() {
 
         {activeTab === 'workout' && (
           <div className="nav-options-row">
+            <div className="mode-group" aria-label={dict.exerciseLabel}>
+              <span className="mode-label">{dict.exerciseLabel}:</span>
+              <button
+                type="button"
+                className={`chip-btn ${exerciseId === 'squat' ? 'active' : ''}`}
+                disabled={source !== null || pendingVideoFile !== null || loadingExercise}
+                aria-pressed={exerciseId === 'squat'}
+                onClick={() => void handleSelectExercise('squat')}
+              >
+                {dict.exerciseSquat}
+              </button>
+              <button
+                type="button"
+                className={`chip-btn ${exerciseId === 'situp' ? 'active' : ''}`}
+                disabled={source !== null || pendingVideoFile !== null || loadingExercise}
+                aria-pressed={exerciseId === 'situp'}
+                onClick={() => void handleSelectExercise('situp')}
+              >
+                {loadingExercise ? dict.loadingExercise : dict.exerciseSitup}
+              </button>
+            </div>
+
             <div className="mode-group" aria-label={dict.modeLabel}>
               <span className="mode-label">{dict.modeLabel}:</span>
               {(
@@ -843,6 +1056,7 @@ export default function App() {
                   athleteName={athleteName}
                   lang={lang}
                   dict={dict}
+                  exerciseModule={controller.getExerciseModule()}
                   onComplete={(saved, sourceFile) =>
                     void handleUploadedVideoComplete(saved, sourceFile)
                   }
@@ -877,7 +1091,7 @@ export default function App() {
                       ? dict.loadingModel
                       : cameraReacquiring
                         ? dict.cameraReacquiring
-                        : dict.phases[phase]}
+                        : phaseLabel}
                   </span>
                   {delegate !== 'NONE' && (
                     <span className="phase-badge tabular">
@@ -916,8 +1130,8 @@ export default function App() {
 
               {!source && !pendingVideoFile && (
                 <div className="stage-empty">
-                  <h1>{dict.heroTitle}</h1>
-                  <p>{dict.heroLead}</p>
+                  <h1>{isSitup ? dict.situpHeroTitle : dict.heroTitle}</h1>
+                  <p>{isSitup ? dict.situpHeroLead : dict.heroLead}</p>
                   <div className="stage-cta-row">
                     <button type="button" className="btn-primary" onClick={handleStartWebcam}>
                       {dict.startCamera}
@@ -936,9 +1150,11 @@ export default function App() {
                   <div className="upload-guide">
                     <strong className="upload-guide-title">{dict.uploadGuideTitle}</strong>
                     <ul className="upload-guide-list">
-                      {dict.uploadGuideSteps.map((stepText) => (
-                        <li key={stepText}>{stepText}</li>
-                      ))}
+                      {(isSitup ? dict.situpUploadGuideSteps : dict.uploadGuideSteps).map(
+                        (stepText) => (
+                          <li key={stepText}>{stepText}</li>
+                        ),
+                      )}
                     </ul>
                   </div>
                 </div>
@@ -971,10 +1187,16 @@ export default function App() {
 
             <div className="cue-bar" aria-live="polite">
               <span className={`cue-text ${activeCueTone}`}>
-                {activeCueText ?? dict.cues.waiting_camera}
+                {activeCueText ??
+                  (isSitup ? dict.cues.situp_calib_ready : dict.cues.waiting_camera)}
               </span>
-              {kneeAngleDeg !== null && (
+              {!isSitup && kneeAngleDeg !== null && (
                 <span className="status-tag tabular">{Math.round(kneeAngleDeg)}°</span>
+              )}
+              {isSitup && situpMeas?.trunkElevationDeg !== null && situpMeas?.trunkElevationDeg !== undefined && (
+                <span className="status-tag tabular">
+                  +{Math.round(situpMeas.trunkElevationDeg)}°
+                </span>
               )}
             </div>
           </section>
@@ -1013,7 +1235,7 @@ export default function App() {
 
               <div className="rom-block">
                 <div className="rom-header">
-                  <span>{dict.depthGaugeLabel}</span>
+                  <span>{isSitup ? dict.situpRomGaugeLabel : dict.depthGaugeLabel}</span>
                   <span className="tabular">{romPct}%</span>
                 </div>
                 <div className="progress-track">
@@ -1087,6 +1309,8 @@ export default function App() {
               readiness={readiness}
               calibrationProgress={calibrationProgress}
               isCalibrated={isCalibrated}
+              exerciseId={exerciseId}
+              situpCalibrationBlockReason={situpMeas?.calibrationBlockReason ?? null}
               dict={dict}
             />
 
@@ -1095,11 +1319,11 @@ export default function App() {
                 {dict.guideTitle}
               </h2>
               <div className="guide-card">
-                <SetupGuideSvg />
+                <SetupGuideSvg exerciseId={exerciseId} />
                 <ul className="guide-list">
-                  <li>{dict.guideTip1}</li>
-                  <li>{dict.guideTip2}</li>
-                  <li>{dict.guideTip3}</li>
+                  <li>{isSitup ? dict.situpGuideTip1 : dict.guideTip1}</li>
+                  <li>{isSitup ? dict.situpGuideTip2 : dict.guideTip2}</li>
+                  <li>{isSitup ? dict.situpGuideTip3 : dict.guideTip3}</li>
                 </ul>
               </div>
             </section>
@@ -1145,18 +1369,49 @@ export default function App() {
                         : '—'}
                     </strong>
                   </div>
-                  <div className="telemetry-cell">
-                    <span>{dict.angleLabel}</span>
-                    <strong className="tabular">
-                      {kneeAngleDeg != null ? `${kneeAngleDeg.toFixed(1)}°` : '—'}
-                    </strong>
-                  </div>
-                  <div className="telemetry-cell">
-                    <span>{dict.descentRatioLabel}</span>
-                    <strong className="tabular">
-                      {descentRatio != null ? descentRatio.toFixed(2) : '—'}
-                    </strong>
-                  </div>
+                  {isSitup ? (
+                    <>
+                      <div className="telemetry-cell">
+                        <span>{dict.situpTrunkAngleLabel}</span>
+                        <strong className="tabular">
+                          {situpMeas?.trunkElevationDeg != null
+                            ? `+${situpMeas.trunkElevationDeg.toFixed(1)}°`
+                            : '—'}
+                        </strong>
+                      </div>
+                      <div className="telemetry-cell">
+                        <span>{dict.situpHipAngleLabel}</span>
+                        <strong className="tabular">
+                          {situpMeas?.hipAngleDeg != null
+                            ? `${situpMeas.hipAngleDeg.toFixed(1)}°`
+                            : '—'}
+                        </strong>
+                      </div>
+                      <div className="telemetry-cell">
+                        <span>{dict.situpSkRatioLabel}</span>
+                        <strong className="tabular">
+                          {situpMeas?.shoulderKneeRatio != null
+                            ? situpMeas.shoulderKneeRatio.toFixed(2)
+                            : '—'}
+                        </strong>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="telemetry-cell">
+                        <span>{dict.angleLabel}</span>
+                        <strong className="tabular">
+                          {kneeAngleDeg != null ? `${kneeAngleDeg.toFixed(1)}°` : '—'}
+                        </strong>
+                      </div>
+                      <div className="telemetry-cell">
+                        <span>{dict.descentRatioLabel}</span>
+                        <strong className="tabular">
+                          {descentRatio != null ? descentRatio.toFixed(2) : '—'}
+                        </strong>
+                      </div>
+                    </>
+                  )}
                   <div className="telemetry-cell">
                     <span>
                       {dict.activeLegLabel} / {dict.viewpointLabel}

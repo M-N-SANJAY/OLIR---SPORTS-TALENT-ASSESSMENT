@@ -3,18 +3,35 @@ import {
   formatSeconds,
   type StoredWorkoutSession,
 } from '../analytics/sessionMetrics'
+import type { ExerciseAttemptBase } from '../exercises/contract'
+import {
+  isSitupAttemptRecord,
+  type SitupAttemptRecord,
+} from '../exercises/situp/situpTypes'
+import type { RepAttemptRecord } from '../exercises/types'
 import type { TranslationDictionary } from '../i18n/types'
 import { RepTimelineSvg } from './RepTimelineSvg'
 
+type AnyStoredSession = StoredWorkoutSession<ExerciseAttemptBase>
+
+function isTimelineAttempt(
+  attempt: ExerciseAttemptBase,
+): attempt is RepAttemptRecord | SitupAttemptRecord {
+  return (
+    isSitupAttemptRecord(attempt) ||
+    ('depthTier' in attempt && 'minKneeAngleDeg' in attempt && 'minDescentRatio' in attempt)
+  )
+}
+
 interface SessionResultsViewProps {
-  session: StoredWorkoutSession | null
-  history: readonly StoredWorkoutSession[]
+  session: AnyStoredSession | null
+  history: readonly AnyStoredSession[]
   athleteName: string
   dict: TranslationDictionary
   sourceVideoFile?: File | null
-  onSelectSession: (session: StoredWorkoutSession) => void
+  onSelectSession: (session: AnyStoredSession) => void
   onChangeAthleteName: (name: string) => void
-  onExportJson: (session: StoredWorkoutSession) => void
+  onExportJson: (session: AnyStoredSession) => void
   onDeleteAll: () => void
   onNewWorkout: () => void
 }
@@ -33,6 +50,8 @@ export function SessionResultsView({
 }: SessionResultsViewProps) {
   const videoAnalysis = session?.videoAnalysis
   const isFailedUpload = Boolean(videoAnalysis && videoAnalysis.analysisStatus !== 'COMPLETED')
+  const isSitupSession = session?.exerciseId === 'situp'
+  const guideSteps = isSitupSession ? dict.situpUploadGuideSteps : dict.uploadGuideSteps
 
   return (
     <div className="results-layout">
@@ -67,7 +86,7 @@ export function SessionResultsView({
               <div className="upload-guide">
                 <strong className="upload-guide-title">{dict.uploadGuideTitle}</strong>
                 <ul className="upload-guide-list">
-                  {dict.uploadGuideSteps.map((stepText) => (
+                  {guideSteps.map((stepText) => (
                     <li key={stepText}>{stepText}</li>
                   ))}
                 </ul>
@@ -77,7 +96,9 @@ export function SessionResultsView({
 
           {videoAnalysis && !isFailedUpload && videoAnalysis.openingPartialSkipped && (
             <div className="notice-banner cyan" role="status">
-              {dict.openingPartialSkippedNote}
+              {isSitupSession
+                ? dict.situpOpeningPartialSkippedNote
+                : dict.openingPartialSkippedNote}
             </div>
           )}
 
@@ -120,7 +141,8 @@ export function SessionResultsView({
 
           <div className="results-two-col">
             <RepTimelineSvg
-              attempts={session.attempts}
+              attempts={session.attempts.filter(isTimelineAttempt)}
+              exerciseId={session.exerciseId}
               dict={dict}
               sourceVideoFile={sourceVideoFile}
             />
@@ -129,7 +151,8 @@ export function SessionResultsView({
               <div className="scorecard-head">
                 <div>
                   <div style={{ fontSize: 12, fontWeight: 700, color: '#c8ff2e' }}>
-                    {dict.brandName}
+                    {dict.brandName} ·{' '}
+                    {isSitupSession ? dict.exerciseSitup : dict.exerciseSquat}
                   </div>
                   <h2 style={{ margin: '2px 0 0', fontSize: 20 }}>{dict.scorecardTitle}</h2>
                 </div>
@@ -256,6 +279,9 @@ export function SessionResultsView({
                 onClick={() => onSelectSession(item)}
               >
                 <div>
+                  <span className="status-tag" style={{ marginRight: 8 }}>
+                    {item.exerciseId === 'situp' ? dict.exerciseSitup : dict.exerciseSquat}
+                  </span>
                   <strong className="tabular" style={{ color: '#c8ff2e' }}>
                     {item.metrics.validReps} {dict.validRepsLabel}
                   </strong>{' '}

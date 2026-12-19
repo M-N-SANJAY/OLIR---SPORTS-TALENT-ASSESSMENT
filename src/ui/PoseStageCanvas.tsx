@@ -5,18 +5,25 @@ import {
   type CameraFacingMode,
 } from '../cv/cameraLifecycle'
 import { MediaPipePoseProvider } from '../cv/poseProvider'
+import { SitupPhase } from '../exercises/situp/situpTypes'
 import {
   SquatPhase,
   type Point3D,
   type PoseFrameInput,
   type RuntimeTelemetry,
-  type SquatStepResult,
 } from '../exercises/types'
 import {
   CORE_JOINTS,
   SKELETON_EDGES,
   type CameraErrorCode,
 } from './stageTypes'
+
+export interface StageOverlayStep {
+  phase: string
+  romProgress: number
+  activeLeg: 'L' | 'R' | 'BOTH' | 'NONE'
+  readiness: { primaryPoseIndex: number }
+}
 
 interface PoseStageCanvasProps {
   source: 'webcam' | 'local_video' | null
@@ -32,7 +39,7 @@ interface PoseStageCanvasProps {
     frame: PoseFrameInput,
     frameEpoch: number,
     telemetry: RuntimeTelemetry,
-  ) => SquatStepResult | null
+  ) => StageOverlayStep | null
   onLocalVideoEnded?: () => void
   onPreviewMirrorChange?: (mirrored: boolean) => void
   onVideoAspectChange?: (aspect: 'portrait' | 'landscape') => void
@@ -45,7 +52,7 @@ function drawOverlay(
   width: number,
   height: number,
   landmarks: readonly Point3D[] | undefined,
-  phase: SquatPhase,
+  phase: string,
   romProgress: number,
   activeLeg: 'L' | 'R' | 'BOTH' | 'NONE',
 ): void {
@@ -53,11 +60,14 @@ function drawOverlay(
   if (!landmarks || landmarks.length === 0) return
 
   const accent =
-    phase === SquatPhase.BOTTOM_VALIDATED || phase === SquatPhase.READY_STANDING
+    phase === SquatPhase.BOTTOM_VALIDATED ||
+    phase === SquatPhase.READY_STANDING ||
+    phase === SitupPhase.TOP_VALIDATED ||
+    phase === SitupPhase.READY_SUPINE
       ? '#c8ff2e'
-      : phase === SquatPhase.PAUSED_UNCERTAIN
+      : phase === SquatPhase.PAUSED_UNCERTAIN || phase === SitupPhase.PAUSED_UNCERTAIN
         ? '#4dc9ff'
-        : phase === SquatPhase.UNREADY
+        : phase === SquatPhase.UNREADY || phase === SitupPhase.WAITING_READINESS
           ? '#ffb020'
           : '#f3f5f8'
 
@@ -71,14 +81,18 @@ function drawOverlay(
     const vis = Math.min(a.visibility ?? 1, b.visibility ?? 1)
     if (vis < 0.35) continue
 
-    const isLeftLegEdge =
-      (aIdx === 23 && bIdx === 25) || (aIdx === 25 && bIdx === 27)
-    const isRightLegEdge =
-      (aIdx === 24 && bIdx === 26) || (aIdx === 26 && bIdx === 28)
+    const isLeftActiveEdge =
+      (aIdx === 11 && bIdx === 23) ||
+      (aIdx === 23 && bIdx === 25) ||
+      (aIdx === 25 && bIdx === 27)
+    const isRightActiveEdge =
+      (aIdx === 12 && bIdx === 24) ||
+      (aIdx === 24 && bIdx === 26) ||
+      (aIdx === 26 && bIdx === 28)
 
     const highlighted =
-      (isLeftLegEdge && (activeLeg === 'L' || activeLeg === 'BOTH')) ||
-      (isRightLegEdge && (activeLeg === 'R' || activeLeg === 'BOTH'))
+      (isLeftActiveEdge && (activeLeg === 'L' || activeLeg === 'BOTH')) ||
+      (isRightActiveEdge && (activeLeg === 'R' || activeLeg === 'BOTH'))
 
     ctx.strokeStyle = highlighted ? accent : 'rgba(243, 245, 248, 0.55)'
     ctx.beginPath()

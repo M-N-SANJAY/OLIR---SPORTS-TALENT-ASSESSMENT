@@ -1,3 +1,5 @@
+import type { ExerciseId } from '../exercises/contract'
+import type { SitupCalibrationBlockReason } from '../exercises/situp/situpTypes'
 import { ReadinessGateId, type ReadinessEvaluation } from '../exercises/types'
 import type { TranslationDictionary } from '../i18n/types'
 
@@ -6,6 +8,8 @@ interface ReadinessChecklistProps {
   calibrationProgress: number
   isCalibrated: boolean
   dict: TranslationDictionary
+  exerciseId?: ExerciseId
+  situpCalibrationBlockReason?: SitupCalibrationBlockReason
 }
 
 const ORDERED_GATES: readonly ReadinessGateId[] = [
@@ -22,9 +26,18 @@ export function ReadinessChecklist({
   calibrationProgress,
   isCalibrated,
   dict,
+  exerciseId = 'squat',
+  situpCalibrationBlockReason = null,
 }: ReadinessChecklistProps) {
   const allOk = readiness?.allPassed ?? false
   const calibPct = Math.round(calibrationProgress * 100)
+  const isSitup = exerciseId === 'situp'
+  const calibTitle = isSitup ? dict.situpCalibrationTitle : dict.calibrationTitle
+  const calibHint = isSitup
+    ? situpCalibrationBlockReason
+      ? dict.situpCalibrationBlockReasons[situpCalibrationBlockReason]
+      : dict.situpCalibrationHint
+    : dict.calibrationHint
 
   return (
     <section className="panel" aria-label={dict.readinessTitle}>
@@ -41,7 +54,11 @@ export function ReadinessChecklist({
           return (
             <li key={id} className={`gate-item ${ok ? 'pass' : ''}`}>
               <span className="gate-dot" aria-hidden="true" />
-              <span>{dict.gates[id]}</span>
+              <span>
+                {isSitup && id === ReadinessGateId.VIEWPOINT_SUITABLE
+                  ? dict.situpViewpointGate
+                  : dict.gates[id]}
+              </span>
             </li>
           )
         })}
@@ -49,7 +66,7 @@ export function ReadinessChecklist({
 
       <div className="calib-box">
         <div className="rom-header">
-          <span>{dict.calibrationTitle}</span>
+          <span>{calibTitle}</span>
           <span className="tabular">{isCalibrated ? '100%' : `${calibPct}%`}</span>
         </div>
         <div className="progress-track" role="progressbar" aria-valuenow={calibPct} aria-valuemin={0} aria-valuemax={100}>
@@ -58,7 +75,7 @@ export function ReadinessChecklist({
             style={{ width: `${isCalibrated ? 100 : calibPct}%` }}
           />
         </div>
-        {!isCalibrated && <p className="calib-hint">{dict.calibrationHint}</p>}
+        {!isCalibrated && <p className="calib-hint">{calibHint}</p>}
       </div>
     </section>
   )

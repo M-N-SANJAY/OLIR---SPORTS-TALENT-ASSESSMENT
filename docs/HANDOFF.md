@@ -1,7 +1,7 @@
 # ஒளிர் (OLIR) — Conversation & Phase Handoff Record
 
-**Last Updated:** 2026-12-19 (Phase 3 Minimal Android PWA Foundation)  
-**Current Phase:** `Phase 3 Complete (Minimal Android PWA Foundation — 96/96 Automated Tests; Physical Android/Offline Checks Pending; Awaiting Phase 4 Approval)`  
+**Last Updated:** 2026-12-20 (Phase 4 Dedicated Sit-up Exercise Engine)  
+**Current Phase:** `Phase 4 Complete (Dedicated Sit-up Engine — 114/114 Automated Tests; Synthetic-Tested Only; Real-Video Validation Pending in Phase 5)`  
 **Canonical Workspace:** `C:\dev\olir`  
 **Workflow Mode:** One active developer, strictly sequential, zero parallel agents/subagents/swarms/worktrees.  
 **Official Brand & Typography:** **ஒளிர்** (Tamil) / **OLIR** (English/Latin) · **Anek Tamil Variable** (`@fontsource-variable/anek-tamil@5.3.1`) & **Anek Latin Variable** (`@fontsource-variable/anek-latin@5.3.1`), bundled locally via Vite for offline rendering.  
@@ -47,35 +47,57 @@
     - Added `src/cv/cameraLifecycle.ts` (`CameraLifecycleController`, `mapMediaError`, `shouldMirrorPreview`) handling front/rear camera switching, mirroring (`user` mirrored, `environment` & `local_video` unmirrored), `OverconstrainedError` fallback, intentional background track release (zero false `CAMERA_DISCONNECTED`), and user-initiated resume reacquisition. Extended `WorkoutSessionController` backward-compatibly with `cameraStreamReleased`, `suspendForBackground()`, and `notifyCameraReacquiredAndResume()`, preserving active counts and elapsed time across background pauses.
     - Applied minimal Android responsive CSS in `src/index.css` (safe-area insets, `overflow-x: clip`, portrait `3:4` & landscape `16:9` camera stage rules, unclipped mobile empty stage, `>= 48 px` `@media (pointer: coarse)` targets, compact `<= 380 px` workout buttons) and added EN/TA strings preserving 100% key parity.
     - Added `tests/phase3AndroidPwa.test.ts` (14 tests). Offline functionality, Android installability, wake lock behaviour, and live camera/webcam regressions **must** be verified on physical devices before claiming live Android/offline validation.
-- **Current blocker:** None for code. Physical-device Android Chrome + laptop Chrome checks remain pending manual testing. Awaiting explicit user approval before starting Phase 4 (Sit-up Engine).
+    - Physical Android Chrome verification on Samsung Galaxy M15 (USB `adb reverse`, live camera & uploaded-video analysis) was subsequently confirmed by the user; Phase 3 is accepted.
+  - Milestone 13 (Phase 4 — Dedicated Sit-up Exercise Engine):
+    - Built an independent, domain-pure Sit-up assessment engine under `src/exercises/situp/` conforming to `ExerciseModule` / `LiveExerciseEngine` in `src/exercises/contract.ts`, zero edits to protected Squat files (`src/exercises/squat/*`, `src/cv/*`, `src/coaching/*`, `src/workout/uploadedVideoAnalyzer.ts`, `src/storage/sessionStore.ts`, `src/pwa/*`, `scripts/*`, `package.json`, `vite.config.ts`, or the 8 untouched test suites).
+    - **Pure Types & Protocol (`situpTypes.ts`, `situpProtocol.ts`):** 8-state `SitupPhase` (`WAITING_READINESS` → `SUPINE_CALIBRATING` → `READY_SUPINE` → `RISING` → `TOP_VALIDATED` → `RETURNING` → `COMPLETION_CHECK` / `PAUSED_UNCERTAIN`), 10 explicit `SitupReasonCode` outcomes (`VALID_SITUP`, `VALID_FULL_SITUP`, `MICRO_CRUNCH`, `PARTIAL_SITUP`, `GLUTE_BRIDGE`, `EXCESSIVE_FOOT_LIFT`, `KIPPING_MOMENTUM`, `INCOMPLETE_RETURN`, `AMBIGUOUS_CYCLE`, `TRACKING_LOSS_ABORT`), `SitupRomTier`, `SupineBaseline`, `SitupAttemptEvidence`, `SitupAttemptRecord`, and declarative starting hypotheses `DEFAULT_SITUP_PROTOCOL` (`situp-v1.0-hypothesis`, gender/disability-neutral).
+    - **Viewpoint Rejection & Readiness (`situpReadiness.ts`):** Fold-invariant articulated limb-chain distance check (`0.34..1.20`), `SINGLE_ATHLETE_FOREGROUND` multi-person conflict check, `FULL_BODY_FRAMED`, `CONFIDENCE_AND_LIGHTING_OK`, and strict `VIEWPOINT_SUITABLE` gate blocking frontal head-on views (`R_frontal > 1.02` → `ViewpointKind.FRONTAL`).
+    - **Feature Extraction (`situpFeatureExtractor.ts`):** Reuses OLIR's `OneEuroFilter` with unit-domain-matched ratio filters (`beta = 12.0`), bilateral side selection with `0.15` switch hysteresis, camera-tilt-invariant ground/normal basis $(\hat{g}_{\text{base}}, \hat{n}_{\text{base}})$ derived from calibrated supine hip→ankle axis (`head_left` & `head_right` symmetric), yaw foreshortening compensation ($\hat{s} \in [0.55, 1.0]$), de-foreshortened trunk elevation, hip flexion closure, knee angle, shoulder-to-knee ratio, shoulder/hip/foot vertical lift ratios, and VFR-safe rolling angular velocity (`45..260 ms` lookback window).
+    - **Dedicated State Machine (`situpStateMachine.ts`):** Independent supine bent-knee calibration (`>= 750 ms` stillness, blocks `FRONTAL_VIEW_UNSUITABLE`, `NOT_SUPINE`, `KNEES_NOT_BENT`, `FEET_NOT_GROUNDED`, `MOVING_INTO_POSITION`), duplicate/non-monotonic frame suppression, `<= 450 ms` tracking-loss bridge / `> 450 ms` `UNSCORED_TRACKING_LOSS` separation with supine re-arm recovery, multi-signal top validation conjunction, glute bridge / excessive foot lift / kipping / micro-crunch / partial / incomplete return (early re-rise & propped-up stall) classification, and `<= 240 ms` glitch filtering + `250 ms` inter-rep cooldown.
+    - **Live/Uploaded Consistency & Lazy Registry (`situpUploadedAnalyzer.ts`, `situpExerciseModule.ts`, `registry.ts`):** Reuses the exact same `SitupFeatureExtractor` and `SitupStateMachine` across live camera and uploaded clips, adding 3-tier supine baseline discovery (`SUPINE_LEAD_IN`, `RECOVERED_SUPINE_HOLD`, `INTER_REP_SUPINE_PLATEAUS`), initial positioning exclusion, frontal-clip rejection (`CALIBRATION_FAILED` + `FRONTAL_VIEW_UNSUITABLE`), and lazy dynamic registration (`defaultExerciseRegistry.load('situp')`) emitting a standalone `57.71 kB` raw / `13.44 kB` gzip chunk.
+    - **Minimal Additive UI, Analytics & Bilingual EN/TA Wiring:** Widened `WorkoutViewState` with `measurements` (keeping `kneeAngleDeg`/`descentRatio` `null` for non-squat modules), widened `sessionMetrics.ts` with sit-up calibration/failure enums & generic `reasonBreakdown`, added `Exercise` selector (`Squat` | `Sit-up`), original Sit-up floor-view SVG in `SetupGuideSvg.tsx`, sit-up readiness/calibration block reason display in `ReadinessChecklist.tsx`, structural `StageOverlayStep` & torso edge highlights in `PoseStageCanvas.tsx`, `AnyExerciseModule` in `UploadedVideoStage.tsx`, sit-up metric/evidence display in `RepTimelineSvg.tsx` & `RepEvidencePreview.tsx` (without squat horizontal knee-crease lines), exercise badges in `SessionResultsView.tsx`, and 100% parity EN/TA strings preserving exact **OLIR** / **ஒளிர்** branding (zero Sarvam/audio changes).
+    - **Tests (`tests/synthetic/situpGenerator.ts`, `tests/situpEngine.test.ts`):** Added 3D rigid-link yaw-projected synthetic sit-up generator and 18 deterministic tests covering all 18 required scenarios; updated only test #6 in `tests/exerciseContract.test.ts` to assert `situp:true` lazy loading and `vertical_jump` unavailable. Total suite: **10 test files, 114/114 passed** (96 baseline + 18 new sit-up tests).
+- **Current blocker:** None for code. Phase 4 is ready for review and real-video validation planning (Phase 5).
 - **Next highest-value task:**
-  1. Execute the 9-step physical verification checklist (Android Chrome + laptop Chrome) covering PWA install, camera access, front/rear switching, portrait/landscape, Wake Lock, background/resume, offline cold reload, offline squat assessment, and laptop webcam squat regression; record measured results here.
-  2. Wait for explicit approval to start **Phase 4 (Sit-up Engine)**.
-  3. Optionally run `$env:SARVAM_API_KEY="..."; npm run generate:audio` locally (never paste the key into Antigravity) to populate `public/audio/{en,ta}/*.mp3`.
-- **Deferred features (preserved in `docs/REQUIREMENTS_TRACEABILITY.md`):** Rule-based sports recommendations UI (stretch), Vertical Jump, Sit-ups, Short Run, Cloud Neon DB/sync, Leaderboards, Trainer review workflow, `vite-plugin-pwa` offline precache worker (optional next step once live squat validation is confirmed).
+  1. Test sit-up live camera and uploaded-video flows on laptop Chrome (`i3-10110U`) and Samsung Galaxy M15 using side/diagonal floor views and deliberate invalid attempts (micro-crunches, partial reps, glute bridges, foot lifting, incomplete return, frontal view).
+  2. Begin **Phase 5 (Sit-up Real-Video Validation)** once approved — collect minimum 16 consented floor-view clips, measure actual FAR/FRR/FPS honestly, and tune `DEFAULT_SITUP_PROTOCOL` only from measured evidence.
+  3. Optionally run `$env:SARVAM_API_KEY="..."; npm run generate:audio` locally (never paste the key into Antigravity) in Phase 11.
+- **Deferred features (preserved in `docs/REQUIREMENTS_TRACEABILITY.md`):** Rule-based sports recommendations UI (stretch), Vertical Jump, Short Run, Cloud Neon DB/sync, Leaderboards, Trainer review workflow, Sarvam audio generation (Phase 11).
 - **Known limitations:**
-  - Single real frontal 15-FPS clip (`frontalSixSquats15fps.json`) is validated as `6/6` accepted under unmodified depth thresholds, **not** yet benchmarked across diverse athletes, clothing, lighting, diagonal/side real videos, or live Android Chrome — do not claim general real-world accuracy from synthetic tests plus one clip.
-  - **No general accuracy, FPS, or latency figures are claimed yet** — measure directly from the live browser telemetry drawer during Phase 1B.
+  - **Sit-up real-world validation is NOT complete:** Phase 4 sit-up thresholds (`situp-v1.0-hypothesis`) are verified strictly on deterministic synthetic landmarks (`tests/situpEngine.test.ts`, 18 scenarios). Zero real sit-up video clips have been benchmarked yet — do **not** claim real-world sit-up accuracy, FAR/FRR, or device FPS until Phase 5 real-video testing completes.
+  - Sit-up diagonal-view yaw foreshortening compensation ($\hat{s} \in [0.55, 1.0]$) is an analytical starting estimate that must be verified against real MediaPipe landmark jitter, baggy clothing, mat occlusion, and camera heights.
+  - Sit-up kipping detection relies on rolling trunk angular velocity (`45..260 ms` lookback) and may need calibration on low-FPS (`<= 15 FPS`) mobile thermal-throttled clips in Phase 5.
+  - Single real frontal 15-FPS clip (`frontalSixSquats15fps.json`) and portrait VFR clip (`portraitBorderlineSevenSquatsVfr.json`) are validated for **squats**, not yet benchmarked across diverse athletes, clothing, lighting, or diagonal/side real videos — do not claim general real-world accuracy from synthetic tests plus two clips.
+  - **No general accuracy, FPS, or latency figures are claimed yet** — measure directly from the live browser telemetry drawer on target hardware.
   - Windows 10 laptop lacks native `ta-IN` OS TTS voice; Tamil spoken voice requires running `npm run generate:audio` locally with `SARVAM_API_KEY` (otherwise app cleanly uses Web Audio earcons + bilingual captions without garbled English-voice Tamil).
 
 ---
 
 ## 2. Automated Verification Log (Latest Run)
 
-- `npm run lint` (`oxlint`): **0 warnings and 0 errors** (50 files, 116 rules).
+- `npm run lint` (`oxlint`): **0 warnings and 0 errors** (59 files, 116 rules).
 - `npx tsc -b --noEmit` (via `npm run build`): **exit 0**.
-- `npm test` (`vitest run`): **9 test files, 96/96 passed** (all 82 prior tests unmodified + 14 new Phase 3 tests):
-  - `tests/uploadedVideoAnalysis.test.ts` (`19` tests)
-  - `tests/phaseBJudgingAndEvidence.test.ts` (`15` tests)
-  - `tests/phase3AndroidPwa.test.ts` (`14` tests — new in Phase 3)
-  - `tests/squatStateMachine.test.ts` (`12` tests)
-  - `tests/phaseCFinalValidation.test.ts` (`11` tests)
-  - `tests/workoutLifecycleRegression.test.ts` (`9` tests)
-  - `tests/readinessAndCoaching.test.ts` (`6` tests)
-  - `tests/exerciseContract.test.ts` (`6` tests)
-  - `tests/analyticsAndI18n.test.ts` (`4` tests)
-- `npm run build` (`tsc -b && vite build`): **exit 0** (`vite v8.4.4`, 55 modules transformed, `487 ms`, `PWA v2.0.0`, `mode generateSW`, `precache 17 entries (837.23 KiB)`, `dist/manifest.webmanifest`, `dist/sw.js`, `dist/workbox-835c8c05.js`). `dist/` secret scan (`SARVAM_API_KEY|VITE_SARVAM|api-subscription-key`): **CLEAN**.
-- `npm run setup:mediapipe`: **exit 0** (`2` required WASM files synced, `pose_landmarker_lite.task` `5,777,746` bytes preserved).
+- `npm test` (`vitest run`): **10 test files, 114/114 passed** (96 prior tests + 18 new Phase 4 sit-up tests; only test #6 in `exerciseContract.test.ts` updated for `situp:true`):
+  - `tests/uploadedVideoAnalysis.test.ts` (`19` tests — untouched)
+  - `tests/situpEngine.test.ts` (`18` tests — new in Phase 4)
+  - `tests/phaseBJudgingAndEvidence.test.ts` (`15` tests — untouched)
+  - `tests/phase3AndroidPwa.test.ts` (`14` tests — untouched)
+  - `tests/squatStateMachine.test.ts` (`12` tests — untouched)
+  - `tests/phaseCFinalValidation.test.ts` (`11` tests — untouched)
+  - `tests/workoutLifecycleRegression.test.ts` (`9` tests — untouched)
+  - `tests/readinessAndCoaching.test.ts` (`6` tests — untouched)
+  - `tests/exerciseContract.test.ts` (`6` tests — test #6 updated for `situp:true`)
+  - `tests/analyticsAndI18n.test.ts` (`4` tests — untouched)
+- `npm run build` (`tsc -b && vite build`): **exit 0** (`vite v8.4.4`, 63 modules transformed, `630 ms`, `PWA v2.0.0`, `mode generateSW`, `precache 18 entries (922.32 KiB)`, `dist/manifest.webmanifest`, `dist/sw.js`, `dist/workbox-835c8c05.js`). `dist/` secret scan (`SARVAM_API_KEY|VITE_SARVAM|api-subscription-key|DATABASE_URL`): **CLEAN**.
+- `squat-stable-e9c1b18` tag verified unchanged at `e9c1b18e74ee7815c6bfc308e67556b062886178`.
+
+#### Phase 4 Build & Asset Delta (vs Phase 3 at `2214156`)
+- **Total `dist/` on disk:** `20,798,654 B` (`20.80 MB`) -> **`20,885,840 B` (`20.89 MB`) raw** | **`9,331,135 B` Gzip-9** | **`7,742,100 B` Brotli-11** (**`+87,186 B` / `+0.42%`**).
+- **App shell (excl. unchanged `mediapipe/` runtime `19,916,905 B` raw):** `881,749 B` -> **`968,935 B` raw | `439,701 B` Gzip-9 | `406,460 B` Brotli-11** (**`+87,186 B` raw** incl. lazy sit-up chunk; precached `18` entries / `922.32 KiB`).
+- **Lazy sit-up chunk `dist/assets/situpExerciseModule-BMIGxher.js`:** **`57,715 B` (`57.71 kB`) raw | `13,338 B` Gzip-9 (Vite lvl-6: `13.44 kB`) | `11,449 B` Brotli-11** (code-split cleanly out of initial bundle).
+- **Initial JS `dist/assets/index-BuP5vT4V.js`:** `592,775 B` -> **`622,158 B` raw | `177,222 B` Gzip-9 (Vite lvl-6: `178.99 kB`) | `148,418 B` Brotli-11** (**`+29,383 B` raw / `+6,271 B` Gzip-9 / `+4,505 B` Brotli-11** for EN/TA sit-up copy + minimal UI wiring).
+- **CSS `dist/assets/index-BtOjMxpk.css`:** **`24,873 B` raw | `7,794 B` Gzip-9 | `6,900 B` Brotli-11** (**`0 B` delta**).
+- **Real-device sit-up status:** Live laptop webcam & Samsung M15 sit-up accuracy, FAR/FRR, FPS, and inference latency remain **NOT MEASURED / PENDING PHASE 5 REAL-VIDEO VALIDATION**.
 
 #### Phase 3 Build & Asset Delta (vs Pre-Phase-3 at `ad2c501`)
 - **Total `dist/` on disk:** `72,364,529 B` (`72.36 MB`) -> **`20,798,654 B` (`20.80 MB`) raw** (**`-51,565,875 B` / `-71.3%`**).
