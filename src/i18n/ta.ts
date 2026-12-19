@@ -26,7 +26,9 @@ export const ta: TranslationDictionary = {
   btnResume: 'தொடரவும்',
   btnFinish: 'முடித்து சேமி',
   btnRecalibrate: 'மீண்டும் அளவீடு',
-  btnReset: 'எண்ணிக்கையை மீட்டமை',
+  btnReset: 'மீண்டும் எண்ணு',
+  restartCountHint:
+    'தற்போதைய எண்ணிக்கை மற்றும் நேரத்தை மட்டுமே மீட்டமைக்கும். சேமித்த வரலாறு பாதுகாப்பாக இருக்கும்.',
   btnRetryCamera: 'கேமராவை மீண்டும் முயற்சி',
   btnNewWorkout: 'புதிய மதிப்பீடு',
   validRepsLabel: 'சரியான முறைகள்',

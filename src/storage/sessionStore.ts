@@ -1,11 +1,22 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
-import type { StoredWorkoutSession } from '../analytics/sessionMetrics'
-import type { RepAttemptRecord, WorkoutMode } from '../exercises/types'
+import {
+  computeSessionMetrics,
+  type StoredWorkoutSession,
+} from '../analytics/sessionMetrics'
+import {
+  VerificationStatus,
+  type RepAttemptRecord,
+  type RuntimeTelemetry,
+  type WorkoutMode,
+} from '../exercises/types'
 import type { Language } from '../i18n/types'
 
 export interface DraftWorkout {
   id: 'active_draft'
+  sessionId: string
+  runGeneration: number
   mode: WorkoutMode
+  source: 'webcam' | 'local_video'
   startedAtIso: string
   elapsedActiveMs: number
   attempts: RepAttemptRecord[]
@@ -17,6 +28,34 @@ export interface AppSettings {
   language: Language
   muted: boolean
   athleteName: string
+}
+
+export interface WorkoutStorageAdapter {
+  saveSession(session: StoredWorkoutSession): Promise<void>
+  listSessions(limit?: number): Promise<StoredWorkoutSession[]>
+  saveDraft(draft: DraftWorkout): Promise<void>
+  loadDraft(): Promise<DraftWorkout | null>
+  clearDraft(): Promise<void>
+  loadSettings(): Promise<AppSettings>
+  saveSettings(settings: Omit<AppSettings, 'id'>): Promise<void>
+  clearAllLocalData(): Promise<void>
+}
+
+export interface SessionStore {
+  saveSession(session: StoredWorkoutSession): Promise<void>
+  listSessions(limit?: number): Promise<StoredWorkoutSession[]>
+  saveDraft(draft: DraftWorkout): Promise<void>
+  loadDraft(): Promise<DraftWorkout | null>
+  clearDraft(invalidateBelowGeneration?: number): Promise<void>
+  loadSettings(): Promise<AppSettings>
+  saveSettings(settings: Omit<AppSettings, 'id'>): Promise<void>
+  clearAllLocalData(invalidateBelowGeneration?: number): Promise<void>
+  recoverDraftToSession(options: {
+    athleteName: string
+    language: Language
+    protocolVersion: string
+    fallbackTelemetry: RuntimeTelemetry
+  }): Promise<StoredWorkoutSession | null>
 }
 
 interface OlirDbSchema extends DBSchema {
@@ -35,104 +74,348 @@ interface OlirDbSchema extends DBSchema {
   }
 }
 
-let dbPromise: Promise<IDBPDatabase<OlirDbSchema>> | null = null
-
-function getDb(): Promise<IDBPDatabase<OlirDbSchema>> {
-  if (!dbPromise) {
-    dbPromise = openDB<OlirDbSchema>('olir-db', 1, {
-      upgrade(db) {
-        const sessionStore = db.createObjectStore('sessions', { keyPath: 'sessionId' })
-        sessionStore.createIndex('by-endedAt', 'endedAtIso')
-        db.createObjectStore('drafts', { keyPath: 'id' })
-        db.createObjectStore('settings', { keyPath: 'id' })
-      },
-    })
-  }
-  return dbPromise
+function cloneAttempts(attempts: readonly RepAttemptRecord[]): RepAttemptRecord[] {
+  return attempts.map((a) => ({ ...a }))
 }
 
-export async function saveSession(session: StoredWorkoutSession): Promise<void> {
-  try {
-    const db = await getDb()
-    await db.put('sessions', session)
-  } catch {
-    // Gracefully ignore storage quota / private-browsing failures.
-  }
-}
-
-export async function listSessions(limit = 30): Promise<StoredWorkoutSession[]> {
-  try {
-    const db = await getDb()
-    const all = await db.getAllFromIndex('sessions', 'by-endedAt')
-    return all.reverse().slice(0, limit)
-  } catch {
-    return []
-  }
-}
-
-export async function saveDraft(draft: DraftWorkout): Promise<void> {
-  try {
-    const db = await getDb()
-    await db.put('drafts', draft)
-  } catch {
-    // Non-fatal.
-  }
-}
-
-export async function loadDraft(): Promise<DraftWorkout | null> {
-  try {
-    const db = await getDb()
-    return (await db.get('drafts', 'active_draft')) ?? null
-  } catch {
-    return null
-  }
-}
-
-export async function clearDraft(): Promise<void> {
-  try {
-    const db = await getDb()
-    await db.delete('drafts', 'active_draft')
-  } catch {
-    // Non-fatal.
-  }
-}
-
-export async function loadSettings(): Promise<AppSettings> {
-  try {
-    const db = await getDb()
-    const saved = await db.get('settings', 'user_settings')
-    if (saved) return saved
-  } catch {
-    // Fall through to defaults.
-  }
+function cloneSession(session: StoredWorkoutSession): StoredWorkoutSession {
   return {
-    id: 'user_settings',
-    language: 'en',
-    muted: false,
-    athleteName: '',
+    ...session,
+    attempts: cloneAttempts(session.attempts),
+    metrics: {
+      ...session.metrics,
+      reasonBreakdown: { ...session.metrics.reasonBreakdown },
+    },
+    telemetry: { ...session.telemetry },
   }
 }
 
-export async function saveSettings(settings: Omit<AppSettings, 'id'>): Promise<void> {
-  try {
-    const db = await getDb()
-    await db.put('settings', { id: 'user_settings', ...settings })
-  } catch {
-    // Non-fatal.
+function cloneDraft(draft: DraftWorkout): DraftWorkout {
+  return {
+    ...draft,
+    attempts: cloneAttempts(draft.attempts),
   }
 }
 
-export async function clearAllLocalData(): Promise<void> {
-  try {
-    const db = await getDb()
-    const tx = db.transaction(['sessions', 'drafts', 'settings'], 'readwrite')
-    await Promise.all([
-      tx.objectStore('sessions').clear(),
-      tx.objectStore('drafts').clear(),
-      tx.objectStore('settings').clear(),
-      tx.done,
-    ])
-  } catch {
-    // Non-fatal.
+const DEFAULT_SETTINGS: AppSettings = {
+  id: 'user_settings',
+  language: 'en',
+  muted: false,
+  athleteName: '',
+}
+
+export function createIndexedDbStorageAdapter(): WorkoutStorageAdapter {
+  let dbPromise: Promise<IDBPDatabase<OlirDbSchema>> | null = null
+
+  function getDb(): Promise<IDBPDatabase<OlirDbSchema>> {
+    if (!dbPromise) {
+      dbPromise = openDB<OlirDbSchema>('olir-db', 1, {
+        upgrade(db) {
+          const sessionStore = db.createObjectStore('sessions', { keyPath: 'sessionId' })
+          sessionStore.createIndex('by-endedAt', 'endedAtIso')
+          db.createObjectStore('drafts', { keyPath: 'id' })
+          db.createObjectStore('settings', { keyPath: 'id' })
+        },
+      })
+    }
+    return dbPromise
   }
+
+  return {
+    async saveSession(session) {
+      const db = await getDb()
+      await db.put('sessions', cloneSession(session))
+    },
+    async listSessions(limit = 30) {
+      const db = await getDb()
+      const all = await db.getAllFromIndex('sessions', 'by-endedAt')
+      return all.reverse().slice(0, limit).map(cloneSession)
+    },
+    async saveDraft(draft) {
+      const db = await getDb()
+      await db.put('drafts', cloneDraft(draft))
+    },
+    async loadDraft() {
+      const db = await getDb()
+      const draft = await db.get('drafts', 'active_draft')
+      return draft ? cloneDraft(draft) : null
+    },
+    async clearDraft() {
+      const db = await getDb()
+      await db.delete('drafts', 'active_draft')
+    },
+    async loadSettings() {
+      const db = await getDb()
+      const saved = await db.get('settings', 'user_settings')
+      return saved ? { ...saved } : { ...DEFAULT_SETTINGS }
+    },
+    async saveSettings(settings) {
+      const db = await getDb()
+      await db.put('settings', { id: 'user_settings', ...settings })
+    },
+    async clearAllLocalData() {
+      const db = await getDb()
+      const tx = db.transaction(['sessions', 'drafts', 'settings'], 'readwrite')
+      await Promise.all([
+        tx.objectStore('sessions').clear(),
+        tx.objectStore('drafts').clear(),
+        tx.objectStore('settings').clear(),
+        tx.done,
+      ])
+    },
+  }
+}
+
+/**
+ * Deterministic in-memory adapter mirroring IndexedDB key/index semantics
+ * for Vitest lifecycle and restart-integrity testing.
+ */
+export function createMemoryStorageAdapter(): WorkoutStorageAdapter {
+  const sessions = new Map<string, StoredWorkoutSession>()
+  let activeDraft: DraftWorkout | null = null
+  let settings: AppSettings | null = null
+
+  return {
+    async saveSession(session) {
+      sessions.set(session.sessionId, cloneSession(session))
+    },
+    async listSessions(limit = 30) {
+      return Array.from(sessions.values())
+        .sort((a, b) => b.endedAtIso.localeCompare(a.endedAtIso))
+        .slice(0, limit)
+        .map(cloneSession)
+    },
+    async saveDraft(draft) {
+      activeDraft = cloneDraft(draft)
+    },
+    async loadDraft() {
+      return activeDraft ? cloneDraft(activeDraft) : null
+    },
+    async clearDraft() {
+      activeDraft = null
+    },
+    async loadSettings() {
+      return settings ? { ...settings } : { ...DEFAULT_SETTINGS }
+    },
+    async saveSettings(next) {
+      settings = { id: 'user_settings', ...next }
+    },
+    async clearAllLocalData() {
+      sessions.clear()
+      activeDraft = null
+      settings = null
+    },
+  }
+}
+
+/**
+ * Serializes draft writes/clears and enforces monotonic runGeneration fencing
+ * so no stale async saveDraft from before Restart Count / Finish can resurrect
+ * an obsolete draft after clearDraft().
+ */
+export function createSessionStore(adapter: WorkoutStorageAdapter): SessionStore {
+  let minAcceptedDraftGeneration = 0
+  let writeChain: Promise<void> = Promise.resolve()
+  let recoveryInFlight: Promise<StoredWorkoutSession | null> | null = null
+
+  function enqueue<T>(task: () => Promise<T>): Promise<T> {
+    const result = writeChain.then(task, task)
+    writeChain = result.then(
+      () => undefined,
+      () => undefined,
+    )
+    return result
+  }
+
+  return {
+    async saveSession(session) {
+      const snapshot = cloneSession(session)
+      try {
+        await enqueue(() => adapter.saveSession(snapshot))
+      } catch {
+        // Gracefully ignore storage quota / private-browsing failures.
+      }
+    },
+
+    async listSessions(limit = 30) {
+      try {
+        await writeChain
+        return await adapter.listSessions(limit)
+      } catch {
+        return []
+      }
+    },
+
+    async saveDraft(draft) {
+      const snapshot = cloneDraft(draft)
+      if (snapshot.runGeneration < minAcceptedDraftGeneration) {
+        return
+      }
+      try {
+        await enqueue(async () => {
+          if (snapshot.runGeneration < minAcceptedDraftGeneration) {
+            return
+          }
+          await adapter.saveDraft(snapshot)
+        })
+      } catch {
+        // Non-fatal.
+      }
+    },
+
+    async loadDraft() {
+      try {
+        await writeChain
+        return await adapter.loadDraft()
+      } catch {
+        return null
+      }
+    },
+
+    async clearDraft(invalidateBelowGeneration) {
+      if (
+        typeof invalidateBelowGeneration === 'number' &&
+        invalidateBelowGeneration > minAcceptedDraftGeneration
+      ) {
+        minAcceptedDraftGeneration = invalidateBelowGeneration
+      }
+      try {
+        await enqueue(() => adapter.clearDraft())
+      } catch {
+        // Non-fatal.
+      }
+    },
+
+    async loadSettings() {
+      try {
+        await writeChain
+        return await adapter.loadSettings()
+      } catch {
+        return { ...DEFAULT_SETTINGS }
+      }
+    },
+
+    async saveSettings(settings) {
+      const snapshot = { ...settings }
+      try {
+        await enqueue(() => adapter.saveSettings(snapshot))
+      } catch {
+        // Non-fatal.
+      }
+    },
+
+    async clearAllLocalData(invalidateBelowGeneration) {
+      if (
+        typeof invalidateBelowGeneration === 'number' &&
+        invalidateBelowGeneration > minAcceptedDraftGeneration
+      ) {
+        minAcceptedDraftGeneration = invalidateBelowGeneration
+      }
+      try {
+        await enqueue(() => adapter.clearAllLocalData())
+      } catch {
+        // Non-fatal.
+      }
+    },
+
+    recoverDraftToSession({ athleteName, language, protocolVersion, fallbackTelemetry }) {
+      if (recoveryInFlight) return recoveryInFlight
+
+      const promise = (async (): Promise<StoredWorkoutSession | null> => {
+        try {
+          await writeChain
+          const draft = await adapter.loadDraft()
+          if (!draft || draft.attempts.length === 0) {
+            return null
+          }
+
+          // Stable deterministic ID from draft guarantees idempotency across
+          // React StrictMode double-mounts or interrupted recovery retries.
+          const recoveredSessionId =
+            typeof draft.sessionId === 'string' && draft.sessionId.length > 0
+              ? draft.sessionId
+              : 'draft-legacy'
+
+          const recovered: StoredWorkoutSession = {
+            sessionId: recoveredSessionId,
+            athleteName: athleteName.trim(),
+            exerciseId: 'squat',
+            protocolVersion,
+            mode: draft.mode,
+            source: draft.source ?? 'webcam',
+            startedAtIso: draft.startedAtIso,
+            endedAtIso: draft.updatedAtIso,
+            workoutDurationMs: draft.elapsedActiveMs,
+            verificationStatus: VerificationStatus.LOCAL_RECORDED_AWAITING_SYNC,
+            syncState: 'SAVED_LOCAL',
+            dataProvenance: 'MEASURED',
+            attempts: cloneAttempts(draft.attempts),
+            metrics: computeSessionMetrics(draft.attempts),
+            telemetry: { ...fallbackTelemetry },
+            language,
+          }
+
+          if (draft.runGeneration + 1 > minAcceptedDraftGeneration) {
+            minAcceptedDraftGeneration = draft.runGeneration + 1
+          }
+
+          await enqueue(async () => {
+            await adapter.saveSession(recovered)
+            await adapter.clearDraft()
+          })
+          return recovered
+        } catch {
+          return null
+        } finally {
+          recoveryInFlight = null
+        }
+      })()
+
+      recoveryInFlight = promise
+      return promise
+    },
+  }
+}
+
+export const defaultSessionStore = createSessionStore(createIndexedDbStorageAdapter())
+
+export function saveSession(session: StoredWorkoutSession): Promise<void> {
+  return defaultSessionStore.saveSession(session)
+}
+
+export function listSessions(limit = 30): Promise<StoredWorkoutSession[]> {
+  return defaultSessionStore.listSessions(limit)
+}
+
+export function saveDraft(draft: DraftWorkout): Promise<void> {
+  return defaultSessionStore.saveDraft(draft)
+}
+
+export function loadDraft(): Promise<DraftWorkout | null> {
+  return defaultSessionStore.loadDraft()
+}
+
+export function clearDraft(invalidateBelowGeneration?: number): Promise<void> {
+  return defaultSessionStore.clearDraft(invalidateBelowGeneration)
+}
+
+export function loadSettings(): Promise<AppSettings> {
+  return defaultSessionStore.loadSettings()
+}
+
+export function saveSettings(settings: Omit<AppSettings, 'id'>): Promise<void> {
+  return defaultSessionStore.saveSettings(settings)
+}
+
+export function clearAllLocalData(invalidateBelowGeneration?: number): Promise<void> {
+  return defaultSessionStore.clearAllLocalData(invalidateBelowGeneration)
+}
+
+export function recoverDraftToSession(options: {
+  athleteName: string
+  language: Language
+  protocolVersion: string
+  fallbackTelemetry: RuntimeTelemetry
+}): Promise<StoredWorkoutSession | null> {
+  return defaultSessionStore.recoverDraftToSession(options)
 }

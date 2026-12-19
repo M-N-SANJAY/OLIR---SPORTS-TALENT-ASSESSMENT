@@ -1,9 +1,9 @@
-import { useEffect, useRef, type RefObject } from 'react'
+import { useEffect, useRef } from 'react'
 import { MediaPipePoseProvider } from '../cv/poseProvider'
-import type { SquatStateMachine } from '../exercises/squat/squatStateMachine'
 import {
   SquatPhase,
   type Point3D,
+  type PoseFrameInput,
   type RuntimeTelemetry,
   type SquatStepResult,
 } from '../exercises/types'
@@ -11,20 +11,21 @@ import {
   CORE_JOINTS,
   SKELETON_EDGES,
   type CameraErrorCode,
-  type StageUiSnapshot,
 } from './stageTypes'
 
 interface PoseStageCanvasProps {
   source: 'webcam' | 'local_video' | null
   videoFileUrl: string | null
   manualPaused: boolean
-  fsmRef: RefObject<SquatStateMachine>
+  frameEpoch: number
   onModelStatus: (loading: boolean, delegate: 'GPU' | 'CPU' | 'NONE') => void
   onCameraError: (code: CameraErrorCode | null) => void
-  onSnapshot: (snapshot: StageUiSnapshot) => void
-  onRepEvent: (step: SquatStepResult) => void
+  onPoseFrame: (
+    frame: PoseFrameInput,
+    frameEpoch: number,
+    telemetry: RuntimeTelemetry,
+  ) => SquatStepResult | null
   onLocalVideoEnded?: () => void
-  telemetrySinkRef: RefObject<RuntimeTelemetry>
 }
 
 function mapMediaError(err: unknown): CameraErrorCode {
@@ -110,23 +111,23 @@ export function PoseStageCanvas({
   source,
   videoFileUrl,
   manualPaused,
-  fsmRef,
+  frameEpoch,
   onModelStatus,
   onCameraError,
-  onSnapshot,
-  onRepEvent,
+  onPoseFrame,
   onLocalVideoEnded,
-  telemetrySinkRef,
 }: PoseStageCanvasProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const providerRef = useRef<MediaPipePoseProvider | null>(null)
   const manualPausedRef = useRef(manualPaused)
+  const frameEpochRef = useRef(frameEpoch)
+  const lastVideoTimeRef = useRef(-1)
+  const lastEpochSeenRef = useRef(frameEpoch)
   const callbacksRef = useRef({
     onModelStatus,
     onCameraError,
-    onSnapshot,
-    onRepEvent,
+    onPoseFrame,
     onLocalVideoEnded,
   })
 
@@ -138,11 +139,40 @@ export function PoseStageCanvas({
     callbacksRef.current = {
       onModelStatus,
       onCameraError,
-      onSnapshot,
-      onRepEvent,
+      onPoseFrame,
       onLocalVideoEnded,
     }
-  }, [onModelStatus, onCameraError, onSnapshot, onRepEvent, onLocalVideoEnded])
+  }, [onModelStatus, onCameraError, onPoseFrame, onLocalVideoEnded])
+
+  // Synchronize canvas & deduplication cache on any epoch transition (Restart Count,
+  // Recalibrate, Pause, Resume) WITHOUT tearing down the active webcam stream.
+  useEffect(() => {
+    const epochChanged = frameEpoch !== lastEpochSeenRef.current
+    lastEpochSeenRef.current = frameEpoch
+    frameEpochRef.current = frameEpoch
+    lastVideoTimeRef.current = -1
+
+    const c = canvasRef.current
+    if (c) {
+      const ctx = c.getContext('2d')
+      if (ctx) ctx.clearRect(0, 0, c.width, c.height)
+    }
+
+    if (epochChanged) {
+      providerRef.current?.resetTelemetry()
+      const v = videoRef.current
+      if (source === 'local_video' && v && v.readyState >= 1) {
+        try {
+          v.currentTime = 0
+          if (!manualPausedRef.current) {
+            void v.play().catch(() => {})
+          }
+        } catch {
+          // Ignore seek errors on unloaded media.
+        }
+      }
+    }
+  }, [frameEpoch, source])
 
   useEffect(() => {
     if (!source) return
@@ -154,11 +184,7 @@ export function PoseStageCanvas({
     let activeStream: MediaStream | null = null
     let rafId: number | null = null
     let rvfcId: number | null = null
-    let lastVideoTime = -1
-    let lastUiPushMs = 0
-    let lastPhase: SquatPhase | null = null
-    let lastCalibBucket = -1
-    let lastBlockingGate: string | null = null
+    lastVideoTimeRef.current = -1
 
     const stopLoop = () => {
       if (rafId !== null) {
@@ -308,17 +334,18 @@ export function PoseStageCanvas({
         }
 
         // Strict frame deduplication: avoid running inference twice on the same webcam frame.
-        if (v.currentTime === lastVideoTime) {
+        if (v.currentTime === lastVideoTimeRef.current) {
           scheduleNext()
           return
         }
-        lastVideoTime = v.currentTime
+        lastVideoTimeRef.current = v.currentTime
 
         if (c.width !== v.videoWidth || c.height !== v.videoHeight) {
           c.width = v.videoWidth
           c.height = v.videoHeight
         }
 
+        const epochAtStart = frameEpochRef.current
         const nowMs = performance.now()
         const frameTimestampMs = source === 'local_video' ? v.currentTime * 1000 : nowMs
 
@@ -330,16 +357,29 @@ export function PoseStageCanvas({
           return
         }
 
-        const primaryLandmarks = detection.allPosesLandmarks[0] ?? []
-        const primaryWorld = detection.allPosesWorldLandmarks[0]
+        // Discard stale detection if Restart Count, Pause, or unmount happened mid-inference.
+        if (cancelled || epochAtStart !== frameEpochRef.current || manualPausedRef.current) {
+          scheduleNext()
+          return
+        }
 
-        const step = fsmRef.current.update({
+        const poseInput: PoseFrameInput = {
           timestampMs: frameTimestampMs,
-          landmarks: primaryLandmarks,
-          worldLandmarks: primaryWorld,
+          landmarks: detection.allPosesLandmarks[0] ?? [],
+          worldLandmarks: detection.allPosesWorldLandmarks[0],
           allPosesLandmarks: detection.allPosesLandmarks,
           frameLuma: detection.frameLuma,
-        })
+        }
+
+        const step = callbacksRef.current.onPoseFrame(
+          poseInput,
+          epochAtStart,
+          provider.getTelemetry(),
+        )
+        if (!step) {
+          scheduleNext()
+          return
+        }
 
         const ctx = c.getContext('2d')
         if (ctx) {
@@ -358,29 +398,6 @@ export function PoseStageCanvas({
           )
         }
 
-        const telemetry = provider.getTelemetry()
-        telemetrySinkRef.current = telemetry
-
-        // Emit discrete events immediately; throttle continuous UI snapshots to ~4 Hz.
-        if (step.event) {
-          callbacksRef.current.onRepEvent(step)
-        }
-
-        const calibBucket = Math.floor(step.calibrationProgress * 20)
-        const stateChanged =
-          step.phase !== lastPhase ||
-          calibBucket !== lastCalibBucket ||
-          step.readiness.primaryBlockingGate !== lastBlockingGate ||
-          step.event !== null
-
-        if (stateChanged || nowMs - lastUiPushMs >= 250) {
-          lastUiPushMs = nowMs
-          lastPhase = step.phase
-          lastCalibBucket = calibBucket
-          lastBlockingGate = step.readiness.primaryBlockingGate
-          callbacksRef.current.onSnapshot({ step, telemetry })
-        }
-
         scheduleNext()
       }
 
@@ -394,7 +411,7 @@ export function PoseStageCanvas({
       videoEl.removeEventListener('ended', handleVideoEnded)
       cleanupMedia()
     }
-  }, [source, videoFileUrl, fsmRef, telemetrySinkRef])
+  }, [source, videoFileUrl])
 
   useEffect(() => {
     return () => {

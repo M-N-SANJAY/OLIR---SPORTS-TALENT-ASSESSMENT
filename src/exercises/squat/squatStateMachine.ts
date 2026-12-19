@@ -151,6 +151,26 @@ export class SquatStateMachine {
     this.phase = SquatPhase.UNREADY
   }
 
+  /**
+   * Called on manual or visibility pause so a half-completed squat or stale
+   * 1-Euro filter timestamp cannot produce a phantom rep after resuming.
+   * Preserves baseline, counts, sequence numbers, and recorded history.
+   */
+  abortInFlightCycleOnPause(): void {
+    this.extractor.reset()
+    this.activeCycle = null
+    this.pausedFromPhase = null
+    this.pauseStartedAtMs = null
+    this.pausedEmittedAbort = false
+    this.pausedReason = null
+    if (this.baseline !== null) {
+      this.phase = SquatPhase.READY_STANDING
+    } else {
+      this.clearCalibration()
+      this.phase = SquatPhase.UNREADY
+    }
+  }
+
   private clearCalibration(): void {
     this.calibAngles = []
     this.calibSpans = []

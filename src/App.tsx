@@ -1,14 +1,8 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react'
-import {
-  computeSessionMetrics,
-  formatClock,
-  type StoredWorkoutSession,
-} from './analytics/sessionMetrics'
+import { useCallback, useEffect, useState, type ChangeEvent } from 'react'
+import { formatClock, type StoredWorkoutSession } from './analytics/sessionMetrics'
 import { AudioEngine } from './coaching/audioEngine'
-import { CoachingArbiter } from './coaching/coachingArbiter'
 import { CuePriority, EarconKind, type CoachingCueId } from './coaching/phraseCatalog'
 import { DEFAULT_SQUAT_PROTOCOL } from './exercises/squat/squatProtocol'
-import { SquatStateMachine } from './exercises/squat/squatStateMachine'
 import {
   DistanceFeedback,
   ReadinessGateId,
@@ -16,44 +10,31 @@ import {
   RepReasonCode,
   SquatPhase,
   WorkoutMode,
+  type PoseFrameInput,
   type RuntimeTelemetry,
   type SquatStepResult,
 } from './exercises/types'
 import { en } from './i18n/en'
 import { ta } from './i18n/ta'
 import type { Language } from './i18n/types'
-import { resolveVerificationStatus } from './integrity/sessionContinuity'
 import {
   clearAllLocalData,
-  clearDraft,
+  defaultSessionStore,
   listSessions,
-  loadDraft,
   loadSettings,
-  saveDraft,
-  saveSession,
+  recoverDraftToSession,
   saveSettings,
 } from './storage/sessionStore'
 import { PoseStageCanvas } from './ui/PoseStageCanvas'
 import { ReadinessChecklist } from './ui/ReadinessChecklist'
 import { SessionResultsView } from './ui/SessionResultsView'
 import { SetupGuideSvg } from './ui/SetupGuideSvg'
-import type { CameraErrorCode, StageUiSnapshot } from './ui/stageTypes'
-
-const EMPTY_TELEMETRY: RuntimeTelemetry = {
-  activeDelegate: 'NONE',
-  measuredFps: 0,
-  meanInferenceMs: 0,
-  p95InferenceMs: 0,
-  processedFrames: 0,
-  poseDetectedFrames: 0,
-  trackingAvailabilityPct: 0,
-}
-
-function durationForMode(mode: WorkoutMode): number | null {
-  if (mode === WorkoutMode.TIMED_30) return 30_000
-  if (mode === WorkoutMode.TIMED_60) return 60_000
-  return null
-}
+import type { CameraErrorCode } from './ui/stageTypes'
+import {
+  EMPTY_TELEMETRY,
+  WorkoutSessionController,
+  type WorkoutViewState,
+} from './workout/workoutSessionController'
 
 function cueForBlockingGate(step: SquatStepResult): CoachingCueId | null {
   const gate = step.readiness.primaryBlockingGate
@@ -89,41 +70,36 @@ function cueForRejection(reason: RepReasonCode): CoachingCueId {
 }
 
 export default function App() {
+  const [controller] = useState(
+    () => new WorkoutSessionController(defaultSessionStore, DEFAULT_SQUAT_PROTOCOL),
+  )
+  const [audioEngine] = useState(() => new AudioEngine(false))
+
+  const [viewState, setViewState] = useState<WorkoutViewState>(() => controller.getState())
   const [lang, setLang] = useState<Language>('en')
   const [muted, setMuted] = useState(false)
   const [athleteName, setAthleteName] = useState('')
   const [activeTab, setActiveTab] = useState<'workout' | 'results'>('workout')
-  const [mode, setMode] = useState<WorkoutMode>(WorkoutMode.UNLIMITED)
 
-  const [source, setSource] = useState<'webcam' | 'local_video' | null>(null)
   const [videoFileUrl, setVideoFileUrl] = useState<string | null>(null)
   const [modelLoading, setModelLoading] = useState(false)
   const [delegate, setDelegate] = useState<'GPU' | 'CPU' | 'NONE'>('NONE')
-  const [cameraError, setCameraError] = useState<CameraErrorCode | null>(null)
-  const [manualPaused, setManualPaused] = useState(false)
-  const [visibilityNotice, setVisibilityNotice] = useState(false)
 
-  const [snapshot, setSnapshot] = useState<StageUiSnapshot | null>(null)
   const [activeCueText, setActiveCueText] = useState<string | null>(null)
-  const [activeCueTone, setActiveCueTone] = useState<'default' | 'lime' | 'amber' | 'cyan'>('default')
-  const [elapsedMs, setElapsedMs] = useState(0)
+  const [activeCueTone, setActiveCueTone] = useState<'default' | 'lime' | 'amber' | 'cyan'>(
+    'default',
+  )
 
   const [sessions, setSessions] = useState<StoredWorkoutSession[]>([])
   const [selectedSession, setSelectedSession] = useState<StoredWorkoutSession | null>(null)
   const [toast, setToast] = useState<string | null>(null)
 
-  const fsmRef = useRef<SquatStateMachine>(new SquatStateMachine(DEFAULT_SQUAT_PROTOCOL))
-  const arbiterRef = useRef<CoachingArbiter>(new CoachingArbiter())
-  const audioRef = useRef<AudioEngine>(new AudioEngine(false))
-  const telemetrySinkRef = useRef<RuntimeTelemetry>(EMPTY_TELEMETRY)
-  const startedWallRef = useRef<number | null>(null)
-  const startedPerfRef = useRef<number | null>(null)
-  const tabHiddenCountRef = useRef(0)
-  const prevCalibratedRef = useRef(false)
-  const lastCountdownSecRef = useRef<number | null>(null)
-  const elapsedRef = useRef(0)
-
   const dict = lang === 'ta' ? ta : en
+
+  // Subscribe UI cleanly to the authoritative WorkoutSessionController state.
+  useEffect(() => {
+    return controller.subscribe(setViewState)
+  }, [controller])
 
   // Sync <html lang="..."> so Anek Tamil / Anek Latin apply automatically.
   useEffect(() => {
@@ -132,51 +108,33 @@ export default function App() {
   }, [lang, dict.brandName, dict.brandSubtitle])
 
   useEffect(() => {
-    audioRef.current.setMuted(muted)
-  }, [muted])
+    audioEngine.setMuted(muted)
+  }, [audioEngine, muted])
 
-  // Load persisted settings, session history, and any interrupted draft.
+  // Load persisted settings, session history, and any interrupted draft (idempotent).
   useEffect(() => {
     let active = true
     void (async () => {
-      const [settings, savedSessions, draft] = await Promise.all([
-        loadSettings(),
-        listSessions(),
-        loadDraft(),
-      ])
+      const [settings, savedSessions] = await Promise.all([loadSettings(), listSessions()])
       if (!active) return
       setLang(settings.language)
       setMuted(settings.muted)
       setAthleteName(settings.athleteName)
       setSessions(savedSessions)
       if (savedSessions.length > 0) setSelectedSession(savedSessions[0])
-      if (draft && draft.attempts.length > 0) {
-        const recovered: StoredWorkoutSession = {
-          sessionId: `draft-${Date.now()}`,
-          athleteName: settings.athleteName,
-          exerciseId: 'squat',
-          protocolVersion: DEFAULT_SQUAT_PROTOCOL.version,
-          mode: draft.mode,
-          source: 'webcam',
-          startedAtIso: draft.startedAtIso,
-          endedAtIso: draft.updatedAtIso,
-          workoutDurationMs: draft.elapsedActiveMs,
-          verificationStatus: 'LOCAL_RECORDED_AWAITING_SYNC',
-          syncState: 'SAVED_LOCAL',
-          dataProvenance: 'MEASURED',
-          attempts: draft.attempts,
-          metrics: computeSessionMetrics(draft.attempts),
-          telemetry: EMPTY_TELEMETRY,
-          language: settings.language,
-        }
-        await saveSession(recovered)
-        await clearDraft()
-        if (!active) return
-        const refreshed = await listSessions()
-        setSessions(refreshed)
-        setSelectedSession(recovered)
-        setToast(settings.language === 'ta' ? ta.draftRecoveredNotice : en.draftRecoveredNotice)
-      }
+
+      const recovered = await recoverDraftToSession({
+        athleteName: settings.athleteName,
+        language: settings.language,
+        protocolVersion: DEFAULT_SQUAT_PROTOCOL.version,
+        fallbackTelemetry: EMPTY_TELEMETRY,
+      })
+      if (!active || !recovered) return
+      const refreshed = await listSessions()
+      if (!active) return
+      setSessions(refreshed)
+      setSelectedSession(recovered)
+      setToast(settings.language === 'ta' ? ta.draftRecoveredNotice : en.draftRecoveredNotice)
     })()
 
     return () => {
@@ -184,7 +142,6 @@ export default function App() {
     }
   }, [])
 
-  // Persist user settings on change.
   const persistSettings = useCallback(
     (nextLang: Language, nextMuted: boolean, nextName: string) => {
       void saveSettings({ language: nextLang, muted: nextMuted, athleteName: nextName })
@@ -216,231 +173,170 @@ export default function App() {
     }, 4000)
   }, [])
 
-  const finishAndSave = useCallback(
-    async (explicitSource?: 'webcam' | 'local_video' | null) => {
-      const currentSource = explicitSource ?? source
-      if (!currentSource) return
+  const finishAndSave = useCallback(async () => {
+    const saved = await controller.finishSession({
+      athleteName,
+      language: lang,
+      nowWallMs: Date.now(),
+      nowPerfMs: performance.now(),
+    })
+    if (!saved) return
 
-      const attempts = [...fsmRef.current.getHistory()]
-      const metrics = computeSessionMetrics(attempts)
-      const nowWall = Date.now()
-      const nowPerf = performance.now()
-      const startedWall = startedWallRef.current ?? nowWall
-      const startedPerf = startedPerfRef.current ?? nowPerf
-      const durationMs = Math.max(elapsedRef.current, Math.round(nowPerf - startedPerf))
+    const updated = await listSessions()
+    setSessions(updated)
+    setSelectedSession(saved)
 
-      const verificationStatus = resolveVerificationStatus(
-        {
-          source: currentSource,
-          startedWallMs: startedWall,
-          startedPerfMs: startedPerf,
-          tabHiddenCount: tabHiddenCountRef.current,
-          streamDisconnected: false,
-        },
-        nowWall,
-        nowPerf,
-      )
+    audioEngine.playEarcon(EarconKind.SESSION_DONE)
+    audioEngine.speakCue('session_complete', dict.cues.session_complete, lang)
 
-      const session: StoredWorkoutSession = {
-        sessionId:
-          typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-            ? crypto.randomUUID()
-            : `olir-${nowWall}`,
-        athleteName: athleteName.trim(),
-        exerciseId: 'squat',
-        protocolVersion: DEFAULT_SQUAT_PROTOCOL.version,
-        mode,
-        source: currentSource,
-        startedAtIso: new Date(startedWall).toISOString(),
-        endedAtIso: new Date(nowWall).toISOString(),
-        workoutDurationMs: durationMs,
-        verificationStatus,
-        syncState: 'SAVED_LOCAL',
-        dataProvenance: 'MEASURED',
-        attempts,
-        metrics,
-        telemetry: telemetrySinkRef.current,
-        language: lang,
-      }
+    setVideoFileUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev)
+      return null
+    })
+    setActiveCueText(null)
+    setActiveCueTone('default')
+    setActiveTab('results')
+  }, [athleteName, audioEngine, controller, dict.cues.session_complete, lang])
 
-      await saveSession(session)
-      await clearDraft()
-      const updated = await listSessions()
-      setSessions(updated)
-      setSelectedSession(session)
-
-      audioRef.current.playEarcon(EarconKind.SESSION_DONE)
-      audioRef.current.speakCue('session_complete', dict.cues.session_complete, lang)
-
-      setSource(null)
-      if (videoFileUrl) {
-        URL.revokeObjectURL(videoFileUrl)
-        setVideoFileUrl(null)
-      }
-      setManualPaused(false)
-      setActiveTab('results')
-      startedWallRef.current = null
-      startedPerfRef.current = null
-      tabHiddenCountRef.current = 0
-      prevCalibratedRef.current = false
-      lastCountdownSecRef.current = null
-    },
-    [athleteName, dict.cues.session_complete, lang, mode, source, videoFileUrl],
-  )
-
-  // Handle document visibility auto-pause (REQ-040 non-accusatory continuity).
+  // Auto-pause on tab hidden (non-accusatory continuity, REQ-040).
   useEffect(() => {
     const onVisibility = () => {
-      if (document.hidden && source === 'webcam' && !manualPaused) {
-        tabHiddenCountRef.current += 1
-        setManualPaused(true)
-        setVisibilityNotice(true)
+      const state = controller.getState()
+      if (document.hidden && state.source === 'webcam' && !state.manualPaused) {
+        controller.pauseSession('visibility', Date.now(), performance.now())
       }
     }
     document.addEventListener('visibilitychange', onVisibility)
     return () => document.removeEventListener('visibilitychange', onVisibility)
-  }, [source, manualPaused])
+  }, [controller])
 
   // Protect active workout against accidental refresh/close (REQ-021).
   useEffect(() => {
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (source && fsmRef.current.getHistory().length > 0) {
+      const state = controller.getState()
+      if (state.source && (state.attempts.length > 0 || state.elapsedActiveMs >= 1000)) {
         e.preventDefault()
         e.returnValue = dict.confirmLeaveWorkout
       }
     }
     window.addEventListener('beforeunload', onBeforeUnload)
     return () => window.removeEventListener('beforeunload', onBeforeUnload)
-  }, [source, dict.confirmLeaveWorkout])
+  }, [controller, dict.confirmLeaveWorkout])
 
-  // Cleanup audio & object URL on unmount.
+  // Cleanup audio on unmount.
   useEffect(() => {
-    const audio = audioRef.current
     return () => {
-      audio.dispose()
+      audioEngine.dispose()
     }
-  }, [])
+  }, [audioEngine])
 
-  // Workout timer & spoken final-5-second countdown (REQ-019, REQ-020).
-  const isCalibrated = snapshot?.step.baseline !== null && snapshot?.step.baseline !== undefined
-  const targetMs = durationForMode(mode)
+  // Authoritative active timer interval scoped strictly to attemptGeneration.
+  const activeAttemptGen = viewState.attemptGeneration
+  const timerRunning =
+    viewState.source !== null &&
+    !viewState.manualPaused &&
+    viewState.cameraError === null &&
+    viewState.isCalibrated
 
   useEffect(() => {
-    if (!source || manualPaused || !isCalibrated) return
+    if (!timerRunning) return
     const id = window.setInterval(() => {
-      elapsedRef.current += 250
-      const current = elapsedRef.current
-      setElapsedMs(current)
-
-      if (targetMs !== null) {
-        const remainingMs = Math.max(0, targetMs - current)
-        const remainingSec = Math.ceil(remainingMs / 1000)
-        if (remainingSec >= 1 && remainingSec <= 5 && remainingSec !== lastCountdownSecRef.current) {
-          lastCountdownSecRef.current = remainingSec
-          const cueKey = `countdown_${remainingSec}` as CoachingCueId
-          audioRef.current.playEarcon(EarconKind.COUNTDOWN_TICK)
-          audioRef.current.speakCue(cueKey, dict.cues[cueKey], lang)
-          setActiveCueText(dict.cues[cueKey])
-          setActiveCueTone('amber')
-        }
-        if (remainingMs <= 0) {
-          window.clearInterval(id)
-          void finishAndSave()
-        }
+      const res = controller.tickTimer(Date.now(), performance.now(), activeAttemptGen)
+      if (res.countdownSec !== null) {
+        const cueKey = `countdown_${res.countdownSec}` as CoachingCueId
+        audioEngine.playEarcon(EarconKind.COUNTDOWN_TICK)
+        audioEngine.speakCue(cueKey, dict.cues[cueKey], lang)
+        setActiveCueText(dict.cues[cueKey])
+        setActiveCueTone('amber')
       }
-    }, 250)
+      if (res.shouldAutoFinish) {
+        window.clearInterval(id)
+        void finishAndSave()
+      }
+    }, 200)
     return () => window.clearInterval(id)
-  }, [source, manualPaused, isCalibrated, targetMs, dict.cues, lang, finishAndSave])
+  }, [timerRunning, activeAttemptGen, audioEngine, controller, dict.cues, lang, finishAndSave])
 
   const handleModelStatus = useCallback((loading: boolean, activeDel: 'GPU' | 'CPU' | 'NONE') => {
     setModelLoading(loading)
     setDelegate(activeDel)
   }, [])
 
-  const handleCameraError = useCallback((code: CameraErrorCode | null) => {
-    setCameraError(code)
-  }, [])
-
-  const handleRepEvent = useCallback(
-    (step: SquatStepResult) => {
-      const ev = step.event
-      if (!ev) return
-
-      const nowMs = performance.now()
-      if (ev.outcome === RepOutcome.ACCEPTED_REP) {
-        audioRef.current.playEarcon(
-          ev.reasonCode === RepReasonCode.VALID_BELOW_PARALLEL
-            ? EarconKind.BELOW_PARALLEL
-            : EarconKind.VALID_REP,
-        )
-        setActiveCueText(dict.reasons[ev.reasonCode])
-        setActiveCueTone('lime')
-      } else if (ev.outcome === RepOutcome.REJECTED_REP) {
-        audioRef.current.playEarcon(EarconKind.REJECTED_REP)
-        const cueId = cueForRejection(ev.reasonCode)
-        const arb = arbiterRef.current.evaluate(
-          {
-            cueId,
-            priority: CuePriority.FORM_CORRECTION,
-            timestampMs: nowMs,
-            isFormCorrection: true,
-            forceSpeak: true,
-          },
-          { trackingConfident: step.confidence >= 0.5 },
-        )
-        setActiveCueText(dict.reasons[ev.reasonCode])
-        setActiveCueTone('amber')
-        if (arb) {
-          audioRef.current.speakCue(cueId, dict.cues[cueId], lang)
-        }
-      } else {
-        audioRef.current.playEarcon(EarconKind.TRACKING_PAUSE)
-        setActiveCueText(dict.reasons.TRACKING_LOSS_ABORT)
-        setActiveCueTone('cyan')
-      }
-
-      // Checkpoint draft safely into IndexedDB on every discrete attempt.
-      void saveDraft({
-        id: 'active_draft',
-        mode,
-        startedAtIso: new Date(startedWallRef.current ?? Date.now()).toISOString(),
-        elapsedActiveMs: elapsedRef.current,
-        attempts: [...fsmRef.current.getHistory()],
-        updatedAtIso: new Date().toISOString(),
-      })
+  const handleCameraError = useCallback(
+    (code: CameraErrorCode | null) => {
+      controller.handleCameraError(code, Date.now(), performance.now())
     },
-    [dict.cues, dict.reasons, lang, mode],
+    [controller],
   )
 
-  const handleSnapshot = useCallback(
-    (next: StageUiSnapshot) => {
-      setSnapshot(next)
-      const nowMs = performance.now()
-      const step = next.step
+  const handlePoseFrame = useCallback(
+    (
+      frame: PoseFrameInput,
+      frameEpoch: number,
+      telemetry: RuntimeTelemetry,
+    ): SquatStepResult | null => {
+      const nowWall = Date.now()
+      const nowPerf = performance.now()
+      const res = controller.processPoseFrame(frame, frameEpoch, nowWall, nowPerf, telemetry)
+      if (!res.accepted || !res.step) return null
 
-      if (step.baseline !== null && !prevCalibratedRef.current) {
-        prevCalibratedRef.current = true
-        startedWallRef.current = Date.now()
-        startedPerfRef.current = nowMs
-        audioRef.current.playEarcon(EarconKind.CALIBRATED)
-        audioRef.current.speakCue('calib_done', dict.cues.calib_done, lang)
+      const step = res.step
+      const arbiter = controller.getArbiter()
+
+      if (res.newlyCalibrated) {
+        audioEngine.playEarcon(EarconKind.CALIBRATED)
+        audioEngine.speakCue('calib_done', dict.cues.calib_done, lang)
         setActiveCueText(dict.cues.calib_done)
         setActiveCueTone('lime')
-        return
+        return step
       }
 
-      if (step.event) return
+      if (res.repEvent) {
+        const ev = res.repEvent
+        if (ev.outcome === RepOutcome.ACCEPTED_REP) {
+          audioEngine.playEarcon(
+            ev.reasonCode === RepReasonCode.VALID_BELOW_PARALLEL
+              ? EarconKind.BELOW_PARALLEL
+              : EarconKind.VALID_REP,
+          )
+          setActiveCueText(dict.reasons[ev.reasonCode])
+          setActiveCueTone('lime')
+        } else if (ev.outcome === RepOutcome.REJECTED_REP) {
+          audioEngine.playEarcon(EarconKind.REJECTED_REP)
+          const cueId = cueForRejection(ev.reasonCode)
+          const arb = arbiter.evaluate(
+            {
+              cueId,
+              priority: CuePriority.FORM_CORRECTION,
+              timestampMs: nowPerf,
+              isFormCorrection: true,
+              forceSpeak: true,
+            },
+            { trackingConfident: step.confidence >= 0.5 },
+          )
+          setActiveCueText(dict.reasons[ev.reasonCode])
+          setActiveCueTone('amber')
+          if (arb) {
+            audioEngine.speakCue(cueId, dict.cues[cueId], lang)
+          }
+        } else {
+          audioEngine.playEarcon(EarconKind.TRACKING_PAUSE)
+          setActiveCueText(dict.reasons.TRACKING_LOSS_ABORT)
+          setActiveCueTone('cyan')
+        }
+        return step
+      }
 
       if (step.phase === SquatPhase.UNREADY) {
         const cueId = cueForBlockingGate(step)
         if (cueId) {
-          const arb = arbiterRef.current.evaluate(
-            { cueId, priority: CuePriority.SAFETY_FRAME, timestampMs: nowMs },
+          const arb = arbiter.evaluate(
+            { cueId, priority: CuePriority.SAFETY_FRAME, timestampMs: nowPerf },
             { trackingConfident: true },
           )
           setActiveCueText(dict.cues[cueId])
           setActiveCueTone('amber')
-          if (arb) audioRef.current.speakCue(cueId, dict.cues[cueId], lang)
+          if (arb) audioEngine.speakCue(cueId, dict.cues[cueId], lang)
         }
       } else if (step.phase === SquatPhase.CALIBRATING) {
         setActiveCueText(dict.cues.setup_ready)
@@ -452,41 +348,29 @@ export default function App() {
             : step.trackingPausedReason === 'LOW_LIGHT'
               ? 'setup_lighting'
               : 'cue_tracking_paused'
-        const arb = arbiterRef.current.evaluate(
-          { cueId, priority: CuePriority.TRACKING, timestampMs: nowMs },
+        const arb = arbiter.evaluate(
+          { cueId, priority: CuePriority.TRACKING, timestampMs: nowPerf },
           { trackingConfident: false },
         )
         setActiveCueText(dict.cues[cueId])
         setActiveCueTone('cyan')
-        if (arb) audioRef.current.speakCue(cueId, dict.cues[cueId], lang)
+        if (arb) audioEngine.speakCue(cueId, dict.cues[cueId], lang)
       }
+
+      return step
     },
-    [dict.cues, lang],
+    [audioEngine, controller, dict.cues, dict.reasons, lang],
   )
 
   const handleStartWebcam = () => {
-    fsmRef.current.resetAll()
-    arbiterRef.current.reset()
-    telemetrySinkRef.current = EMPTY_TELEMETRY
-    elapsedRef.current = 0
-    setElapsedMs(0)
-    setSnapshot(null)
-    setCameraError(null)
-    setManualPaused(false)
-    setVisibilityNotice(false)
-    prevCalibratedRef.current = false
-    lastCountdownSecRef.current = null
-    tabHiddenCountRef.current = 0
-    startedWallRef.current = Date.now()
-    startedPerfRef.current = performance.now()
-    if (videoFileUrl) {
-      URL.revokeObjectURL(videoFileUrl)
-      setVideoFileUrl(null)
-    }
+    setVideoFileUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev)
+      return null
+    })
+    controller.startSession('webcam', viewState.mode, Date.now(), performance.now())
     setActiveCueText(dict.cues.setup_ready)
     setActiveCueTone('default')
     setActiveTab('workout')
-    setSource('webcam')
   }
 
   const handleSelectLocalVideo = (e: ChangeEvent<HTMLInputElement>) => {
@@ -494,58 +378,50 @@ export default function App() {
     e.target.value = ''
     if (!file) return
 
-    fsmRef.current.resetAll()
-    arbiterRef.current.reset()
-    telemetrySinkRef.current = EMPTY_TELEMETRY
-    elapsedRef.current = 0
-    setElapsedMs(0)
-    setSnapshot(null)
-    setCameraError(null)
-    setManualPaused(false)
-    setVisibilityNotice(false)
-    prevCalibratedRef.current = false
-    lastCountdownSecRef.current = null
-    startedWallRef.current = Date.now()
-    startedPerfRef.current = performance.now()
-    if (videoFileUrl) URL.revokeObjectURL(videoFileUrl)
-    setVideoFileUrl(URL.createObjectURL(file))
+    const nextUrl = URL.createObjectURL(file)
+    setVideoFileUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev)
+      return nextUrl
+    })
+    controller.startSession('local_video', viewState.mode, Date.now(), performance.now())
+    setActiveCueText(dict.cues.setup_ready)
+    setActiveCueTone('default')
     setActiveTab('workout')
-    setSource('local_video')
   }
 
   const handleLocalVideoEnded = useCallback(() => {
-    void finishAndSave('local_video')
+    void finishAndSave()
   }, [finishAndSave])
 
   const handleStopWithoutSave = () => {
-    setSource(null)
-    if (videoFileUrl) {
-      URL.revokeObjectURL(videoFileUrl)
-      setVideoFileUrl(null)
-    }
-    setManualPaused(false)
-    setSnapshot(null)
+    controller.stopWithoutSave(performance.now())
+    setVideoFileUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev)
+      return null
+    })
     setActiveCueText(null)
+    setActiveCueTone('default')
+  }
+
+  const handleTogglePause = () => {
+    if (viewState.manualPaused) {
+      controller.resumeSession(performance.now())
+    } else {
+      controller.pauseSession('manual', Date.now(), performance.now())
+    }
   }
 
   const handleRecalibrate = () => {
-    fsmRef.current.recalibrate()
-    prevCalibratedRef.current = false
-    arbiterRef.current.reset()
+    controller.recalibrate(performance.now())
     setActiveCueText(dict.cues.setup_ready)
     setActiveCueTone('cyan')
   }
 
-  const handleResetCounts = () => {
-    fsmRef.current.resetAll()
-    prevCalibratedRef.current = false
-    arbiterRef.current.reset()
-    elapsedRef.current = 0
-    setElapsedMs(0)
-    lastCountdownSecRef.current = null
+  const handleRestartCount = () => {
+    audioEngine.stopSpeech()
+    controller.restartCount(Date.now(), performance.now())
     setActiveCueText(dict.cues.setup_ready)
     setActiveCueTone('default')
-    void clearDraft()
   }
 
   const handleExportJson = (session: StoredWorkoutSession) => {
@@ -560,22 +436,40 @@ export default function App() {
 
   const handleDeleteAll = async () => {
     if (!window.confirm(dict.deleteConfirm)) return
-    await clearAllLocalData()
+    const nextGen = controller.getState().attemptGeneration + 1
+    await clearAllLocalData(nextGen)
     setSessions([])
     setSelectedSession(null)
     setAthleteName('')
     showToast(dict.deletedToast)
   }
 
-  const step = snapshot?.step ?? null
-  const telemetry = snapshot?.telemetry ?? EMPTY_TELEMETRY
-  const validReps = step?.validReps ?? 0
-  const invalidReps = step?.invalidReps ?? 0
-  const unscoredCount = step?.unscoredCount ?? 0
-  const romPct = Math.min(100, Math.round((step?.romProgress ?? 0) * 100))
-  const remainingMs = targetMs !== null ? Math.max(0, targetMs - elapsedMs) : null
-  const phase = step?.phase ?? SquatPhase.UNREADY
+  const {
+    source,
+    mode,
+    manualPaused,
+    visibilityPaused,
+    cameraError,
+    frameEpoch,
+    phase,
+    isCalibrated,
+    calibrationProgress,
+    readiness,
+    validReps,
+    invalidReps,
+    unscoredCount,
+    elapsedActiveMs,
+    remainingMs,
+    romProgress,
+    kneeAngleDeg,
+    descentRatio,
+    activeLeg,
+    viewpoint,
+    telemetry,
+    attempts,
+  } = viewState
 
+  const romPct = Math.min(100, Math.round(romProgress * 100))
   const phaseBadgeTone =
     phase === SquatPhase.BOTTOM_VALIDATED || phase === SquatPhase.READY_STANDING
       ? 'lime'
@@ -651,7 +545,7 @@ export default function App() {
                 type="button"
                 className={`chip-btn ${mode === m ? 'active' : ''}`}
                 disabled={source !== null}
-                onClick={() => setMode(m)}
+                onClick={() => controller.setMode(m)}
               >
                 {label}
               </button>
@@ -665,7 +559,7 @@ export default function App() {
           {toast}
         </div>
       )}
-      {visibilityNotice && source === 'webcam' && (
+      {visibilityPaused && source === 'webcam' && (
         <div className="notice-banner cyan" role="status">
           {dict.cameraPausedVisibility}
         </div>
@@ -697,13 +591,11 @@ export default function App() {
                   source={source}
                   videoFileUrl={videoFileUrl}
                   manualPaused={manualPaused}
-                  fsmRef={fsmRef}
+                  frameEpoch={frameEpoch}
                   onModelStatus={handleModelStatus}
                   onCameraError={handleCameraError}
-                  onSnapshot={handleSnapshot}
-                  onRepEvent={handleRepEvent}
+                  onPoseFrame={handlePoseFrame}
                   onLocalVideoEnded={handleLocalVideoEnded}
-                  telemetrySinkRef={telemetrySinkRef}
                 />
               )}
 
@@ -749,6 +641,15 @@ export default function App() {
                   <span className="status-tag coral">Camera</span>
                   <p>{dict.cameraErrors[cameraError]}</p>
                   <div className="stage-cta-row">
+                    {attempts.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        onClick={() => void finishAndSave()}
+                      >
+                        {dict.btnFinish}
+                      </button>
+                    )}
                     <button type="button" className="btn-primary" onClick={handleStartWebcam}>
                       {dict.btnRetryCamera}
                     </button>
@@ -764,8 +665,8 @@ export default function App() {
               <span className={`cue-text ${activeCueTone}`}>
                 {activeCueText ?? dict.cues.waiting_camera}
               </span>
-              {step?.kneeAngleDeg !== null && step?.kneeAngleDeg !== undefined && (
-                <span className="status-tag tabular">{Math.round(step.kneeAngleDeg)}°</span>
+              {kneeAngleDeg !== null && (
+                <span className="status-tag tabular">{Math.round(kneeAngleDeg)}°</span>
               )}
             </div>
           </section>
@@ -786,7 +687,7 @@ export default function App() {
                       remainingMs !== null && remainingMs <= 5000 && remainingMs > 0 ? 'urgent' : ''
                     }`}
                   >
-                    {formatClock(remainingMs ?? elapsedMs)}
+                    {formatClock(remainingMs ?? elapsedActiveMs)}
                   </div>
                 </div>
               </div>
@@ -818,44 +719,51 @@ export default function App() {
               </div>
 
               {source && (
-                <div className="controls-grid" style={{ marginTop: 14 }}>
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    onClick={() => {
-                      setVisibilityNotice(false)
-                      setManualPaused((p) => !p)
-                    }}
-                  >
-                    {manualPaused ? dict.btnResume : dict.btnPause}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-primary"
-                    onClick={() => void finishAndSave()}
-                  >
-                    {dict.btnFinish}
-                  </button>
-                  <button type="button" className="btn-secondary" onClick={handleRecalibrate}>
-                    {dict.btnRecalibrate}
-                  </button>
-                  <button type="button" className="btn-secondary" onClick={handleResetCounts}>
-                    {dict.btnReset}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-danger span-2"
-                    onClick={handleStopWithoutSave}
-                  >
-                    {dict.stopCamera}
-                  </button>
-                </div>
+                <>
+                  <div className="controls-grid" style={{ marginTop: 14 }}>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={handleTogglePause}
+                    >
+                      {manualPaused ? dict.btnResume : dict.btnPause}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      onClick={() => void finishAndSave()}
+                    >
+                      {dict.btnFinish}
+                    </button>
+                    <button type="button" className="btn-secondary" onClick={handleRecalibrate}>
+                      {dict.btnRecalibrate}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      title={dict.restartCountHint}
+                      onClick={handleRestartCount}
+                    >
+                      {dict.btnReset}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-danger span-2"
+                      onClick={handleStopWithoutSave}
+                    >
+                      {dict.stopCamera}
+                    </button>
+                  </div>
+                  <p className="muted-note" style={{ marginTop: 8 }}>
+                    {dict.restartCountHint}
+                  </p>
+                </>
               )}
             </section>
 
             <ReadinessChecklist
-              readiness={step?.readiness ?? null}
-              calibrationProgress={step?.calibrationProgress ?? 0}
+              readiness={readiness}
+              calibrationProgress={calibrationProgress}
               isCalibrated={isCalibrated}
               dict={dict}
             />
@@ -918,13 +826,13 @@ export default function App() {
                   <div className="telemetry-cell">
                     <span>{dict.angleLabel}</span>
                     <strong className="tabular">
-                      {step?.kneeAngleDeg != null ? `${step.kneeAngleDeg.toFixed(1)}°` : '—'}
+                      {kneeAngleDeg != null ? `${kneeAngleDeg.toFixed(1)}°` : '—'}
                     </strong>
                   </div>
                   <div className="telemetry-cell">
                     <span>{dict.descentRatioLabel}</span>
                     <strong className="tabular">
-                      {step?.descentRatio != null ? step.descentRatio.toFixed(2) : '—'}
+                      {descentRatio != null ? descentRatio.toFixed(2) : '—'}
                     </strong>
                   </div>
                   <div className="telemetry-cell">
@@ -932,7 +840,7 @@ export default function App() {
                       {dict.activeLegLabel} / {dict.viewpointLabel}
                     </span>
                     <strong>
-                      {step ? `${step.activeLeg} · ${step.viewpoint}` : '—'}
+                      {source ? `${activeLeg} · ${viewpoint}` : '—'}
                     </strong>
                   </div>
                 </div>

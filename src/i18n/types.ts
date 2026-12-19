@@ -28,6 +28,7 @@ export interface TranslationDictionary {
   btnFinish: string
   btnRecalibrate: string
   btnReset: string
+  restartCountHint: string
   btnRetryCamera: string
   btnNewWorkout: string
   validRepsLabel: string
