@@ -11,6 +11,7 @@ interface SessionResultsViewProps {
   history: readonly StoredWorkoutSession[]
   athleteName: string
   dict: TranslationDictionary
+  sourceVideoFile?: File | null
   onSelectSession: (session: StoredWorkoutSession) => void
   onChangeAthleteName: (name: string) => void
   onExportJson: (session: StoredWorkoutSession) => void
@@ -23,6 +24,7 @@ export function SessionResultsView({
   history,
   athleteName,
   dict,
+  sourceVideoFile = null,
   onSelectSession,
   onChangeAthleteName,
   onExportJson,
@@ -117,7 +119,11 @@ export function SessionResultsView({
           <p className="muted-note">{dict.validOnlyNote}</p>
 
           <div className="results-two-col">
-            <RepTimelineSvg attempts={session.attempts} dict={dict} />
+            <RepTimelineSvg
+              attempts={session.attempts}
+              dict={dict}
+              sourceVideoFile={sourceVideoFile}
+            />
 
             <aside className="scorecard" aria-label={dict.scorecardTitle}>
               <div className="scorecard-head">

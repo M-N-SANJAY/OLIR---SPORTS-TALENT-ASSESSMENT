@@ -115,6 +115,25 @@ export interface TranslationDictionary {
   repDurationLabel: string
   repMinAngleLabel: string
   repConfLabel: string
+  repTimestampLabel: string
+  repStartTsLabel: string
+  repBottomTsLabel: string
+  repMaxDepthTsLabel: string
+  repAscentTsLabel: string
+  repCompletionTsLabel: string
+  repFaultTsLabel: string
+  repDepthRatioLabel: string
+  repFastTempoNote: string
+  repSlowTempoNote: string
+  evidenceMaxDepthFrameTitle: string
+  evidenceFaultFrameTitle: string
+  evidenceVideoPreviewTitle: string
+  evidenceSeekMaxDepthBtn: string
+  evidenceSeekFaultBtn: string
+  evidenceSeekStartBtn: string
+  evidenceSeekCompletionBtn: string
+  evidenceTimestampsOnlyNote: string
+  evidenceLegacyNote: string
   scorecardTitle: string
   athleteNameLabel: string
   athleteNamePlaceholder: string

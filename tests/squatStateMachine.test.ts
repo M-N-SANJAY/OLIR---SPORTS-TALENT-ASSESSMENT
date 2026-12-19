@@ -93,7 +93,7 @@ describe('SquatStateMachine — 12 core scenarios', () => {
     expect(fsm.getCounts().invalidReps).toBe(0)
   })
 
-  it('5. rejects bottom-bounce / incomplete ascent without double counting', () => {
+  it('5. rejects bottom-bounce / incomplete ascent and requires standing re-arm before next rep', () => {
     const tl = new SyntheticTimeline(30)
       .stand(1000, { view: 'diagonal' })
       .segment(0, 1.05, 900, { view: 'diagonal' })
@@ -101,22 +101,38 @@ describe('SquatStateMachine — 12 core scenarios', () => {
       .segment(0.45, 1.05, 500, { view: 'diagonal' }) // re-descent bounce!
       .segment(1.05, 0, 900, { view: 'diagonal' })
       .stand(500, { view: 'diagonal' })
+      .squat(1.05, 1800, { view: 'diagonal' })
+      .stand(400, { view: 'diagonal' })
 
     const { fsm, events } = runSequence(tl)
-    expect(fsm.getCounts().validReps).toBe(1)
+    expect(fsm.getCounts().invalidReps).toBe(1)
     expect(events.some((e) => e.reasonCode === RepReasonCode.INCOMPLETE_ASCENT)).toBe(true)
+    expect(fsm.getCounts().validReps).toBe(1)
   })
 
-  it('6. rejects implausibly fast oscillation below 800ms minimum duration', () => {
-    const tl = new SyntheticTimeline(30)
+  it('6. accepts complete fast squats with FAST_TEMPO coaching note and leaves implausible glitches unscored', () => {
+    const fast = new SyntheticTimeline(30)
       .stand(1000, { view: 'diagonal' })
       .squat(1.05, 520, { view: 'diagonal', holdBottomMs: 80 })
       .stand(400, { view: 'diagonal' })
 
-    const { fsm, events } = runSequence(tl)
-    expect(fsm.getCounts().validReps).toBe(0)
-    expect(fsm.getCounts().invalidReps).toBe(1)
-    expect(events[0].reasonCode).toBe(RepReasonCode.TOO_FAST_OSCILLATION)
+    const fastRes = runSequence(fast)
+    expect(fastRes.fsm.getCounts().validReps).toBe(1)
+    expect(fastRes.fsm.getCounts().invalidReps).toBe(0)
+    expect(fastRes.events[0].outcome).toBe(RepOutcome.ACCEPTED_REP)
+    expect(fastRes.events[0].tempoNote).toBe('FAST_TEMPO')
+
+    const glitch = new SyntheticTimeline(30)
+      .stand(1000, { view: 'diagonal' })
+      .customFrames(1, (_i, ts) => buildPoseFrame({ timestampMs: ts, depthFraction: 1.05 }))
+      .customFrames(1, (_i, ts) => buildPoseFrame({ timestampMs: ts, depthFraction: 1.05 }))
+      .stand(400, { view: 'diagonal' })
+
+    const glitchRes = runSequence(glitch)
+    expect(glitchRes.fsm.getCounts().validReps).toBe(0)
+    expect(glitchRes.fsm.getCounts().invalidReps).toBe(0)
+    expect(glitchRes.fsm.getCounts().unscoredCount).toBe(1)
+    expect(glitchRes.events[0].outcome).toBe(RepOutcome.UNSCORED_TRACKING_LOSS)
   })
 
   it('7. bridges brief tracking dropout (<=450ms) and aborts prolonged dropout (>450ms) as UNSCORED', () => {

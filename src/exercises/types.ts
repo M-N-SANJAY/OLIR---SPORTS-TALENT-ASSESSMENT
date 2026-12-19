@@ -11,6 +11,8 @@ export interface PoseFrameInput {
   worldLandmarks?: readonly Point3D[]
   allPosesLandmarks?: readonly (readonly Point3D[])[]
   frameLuma?: number
+  frameWidth?: number
+  frameHeight?: number
 }
 
 export const ViewpointKind = {
@@ -126,6 +128,32 @@ export interface StandingBaseline {
   calibratedAtMs: number
 }
 
+export const EvidenceAvailability = {
+  VIDEO_SEEKABLE: 'VIDEO_SEEKABLE',
+  TIMESTAMPS_ONLY: 'TIMESTAMPS_ONLY',
+} as const
+export type EvidenceAvailability =
+  (typeof EvidenceAvailability)[keyof typeof EvidenceAvailability]
+
+export type TempoCoachingNote = 'FAST_TEMPO' | 'SLOW_TEMPO' | null
+
+export interface RepAttemptEvidence {
+  attemptId: string
+  startTimestampMs: number
+  bottomTimestampMs: number | null
+  maxDepthTimestampMs: number
+  ascentTimestampMs: number | null
+  completionTimestampMs: number
+  faultTimestampMs: number | null
+  minKneeAngleDeg: number
+  minDescentRatio: number
+  durationMs: number
+  landmarkConfidence: number
+  outcome: RepOutcome
+  reasonCode: RepReasonCode
+  availability: EvidenceAvailability
+}
+
 export interface RepAttemptRecord {
   seq: number
   outcome: RepOutcome
@@ -138,6 +166,8 @@ export interface RepAttemptRecord {
   meanConfidence: number
   viewpoint: ViewpointKind
   timestampMs: number
+  tempoNote?: TempoCoachingNote
+  evidence?: RepAttemptEvidence
 }
 
 export interface SquatStepResult {

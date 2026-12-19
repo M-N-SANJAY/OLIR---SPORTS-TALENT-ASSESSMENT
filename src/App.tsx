@@ -89,6 +89,10 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<'workout' | 'results'>('workout')
 
   const [pendingVideoFile, setPendingVideoFile] = useState<File | null>(null)
+  const [ephemeralVideo, setEphemeralVideo] = useState<{
+    sessionId: string
+    file: File
+  } | null>(null)
   const [modelLoading, setModelLoading] = useState(false)
   const [delegate, setDelegate] = useState<'GPU' | 'CPU' | 'NONE'>('NONE')
 
@@ -303,8 +307,25 @@ export default function App() {
               ? EarconKind.BELOW_PARALLEL
               : EarconKind.VALID_REP,
           )
-          setActiveCueText(dict.reasons[ev.reasonCode])
-          setActiveCueTone('lime')
+          if (ev.tempoNote === 'FAST_TEMPO') {
+            const arb = arbiter.evaluate(
+              {
+                cueId: 'cue_slow_down',
+                priority: CuePriority.FORM_CORRECTION,
+                timestampMs: nowPerf,
+                isFormCorrection: true,
+              },
+              { trackingConfident: step.confidence >= 0.5 },
+            )
+            setActiveCueText(dict.repFastTempoNote)
+            setActiveCueTone('cyan')
+            if (arb) {
+              audioEngine.speakCue('cue_slow_down', dict.cues.cue_slow_down, lang)
+            }
+          } else {
+            setActiveCueText(dict.reasons[ev.reasonCode])
+            setActiveCueTone('lime')
+          }
         } else if (ev.outcome === RepOutcome.REJECTED_REP) {
           audioEngine.playEarcon(EarconKind.REJECTED_REP)
           const cueId = cueForRejection(ev.reasonCode)
@@ -363,11 +384,12 @@ export default function App() {
 
       return step
     },
-    [audioEngine, controller, dict.cues, dict.reasons, lang],
+    [audioEngine, controller, dict.cues, dict.reasons, dict.repFastTempoNote, lang],
   )
 
   const handleStartWebcam = () => {
     setPendingVideoFile(null)
+    setEphemeralVideo(null)
     controller.startSession('webcam', viewState.mode, Date.now(), performance.now())
     setActiveCueText(dict.cues.setup_ready)
     setActiveCueTone('default')
@@ -398,6 +420,7 @@ export default function App() {
         telemetry: createEmptyTelemetry(),
       })
       setPendingVideoFile(null)
+      setEphemeralVideo(null)
       setSelectedSession(failedSession)
       setActiveCueText(null)
       setActiveCueTone('default')
@@ -405,6 +428,7 @@ export default function App() {
       return
     }
 
+    setEphemeralVideo(null)
     setPendingVideoFile(file)
     setActiveCueText(dict.uploadAnalyzingTitle)
     setActiveCueTone('cyan')
@@ -412,9 +436,14 @@ export default function App() {
   }
 
   const handleUploadedVideoComplete = useCallback(
-    async (session: StoredWorkoutSession) => {
+    async (session: StoredWorkoutSession, sourceFile: File) => {
       setPendingVideoFile(null)
       setSelectedSession(session)
+      setEphemeralVideo(
+        session.videoAnalysis?.analysisStatus === 'COMPLETED'
+          ? { sessionId: session.sessionId, file: sourceFile }
+          : null,
+      )
       setActiveCueText(null)
       setActiveCueTone('default')
       setActiveTab('results')
@@ -479,6 +508,7 @@ export default function App() {
     await clearAllLocalData(nextGen)
     setSessions([])
     setSelectedSession(null)
+    setEphemeralVideo(null)
     setAthleteName('')
     showToast(dict.deletedToast)
   }
@@ -615,11 +645,22 @@ export default function App() {
           history={sessions}
           athleteName={athleteName}
           dict={dict}
-          onSelectSession={setSelectedSession}
+          sourceVideoFile={
+            selectedSession && ephemeralVideo?.sessionId === selectedSession.sessionId
+              ? ephemeralVideo.file
+              : null
+          }
+          onSelectSession={(nextSession) => {
+            setSelectedSession(nextSession)
+            setEphemeralVideo((prev) => (prev && prev.sessionId === nextSession.sessionId ? prev : null))
+          }}
           onChangeAthleteName={handleChangeAthleteName}
           onExportJson={handleExportJson}
           onDeleteAll={() => void handleDeleteAll()}
-          onNewWorkout={() => setActiveTab('workout')}
+          onNewWorkout={() => {
+            setEphemeralVideo(null)
+            setActiveTab('workout')
+          }}
         />
       ) : (
         <main className="workout-grid">
@@ -632,7 +673,9 @@ export default function App() {
                   athleteName={athleteName}
                   lang={lang}
                   dict={dict}
-                  onComplete={(saved) => void handleUploadedVideoComplete(saved)}
+                  onComplete={(saved, sourceFile) =>
+                    void handleUploadedVideoComplete(saved, sourceFile)
+                  }
                   onCancel={handleUploadedVideoCancel}
                 />
               )}

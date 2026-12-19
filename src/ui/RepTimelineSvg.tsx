@@ -1,11 +1,14 @@
-import { useState } from 'react'
-import { formatSeconds } from '../analytics/sessionMetrics'
+import { useRef, useState } from 'react'
+import { resolveAttemptEvidenceView } from '../analytics/repEvidenceViewModel'
+import { formatSeconds, formatTimestampMs } from '../analytics/sessionMetrics'
 import { RepOutcome, type RepAttemptRecord } from '../exercises/types'
 import type { TranslationDictionary } from '../i18n/types'
+import { RepEvidencePreview } from './RepEvidencePreview'
 
 interface RepTimelineSvgProps {
   attempts: readonly RepAttemptRecord[]
   dict: TranslationDictionary
+  sourceVideoFile?: File | null
 }
 
 /**
@@ -13,10 +16,11 @@ interface RepTimelineSvgProps {
  * Plots repetition sequence (X) vs duration in seconds (Y), connecting valid reps
  * with an Electric Lime curve and plotting rejected/unscored events distinctly.
  */
-export function RepTimelineSvg({ attempts, dict }: RepTimelineSvgProps) {
+export function RepTimelineSvg({ attempts, dict, sourceVideoFile = null }: RepTimelineSvgProps) {
   const [selectedSeq, setSelectedSeq] = useState<number | null>(
     attempts.length > 0 ? attempts[0].seq : null,
   )
+  const nodeRefs = useRef<Map<number, SVGGElement>>(new Map())
 
   if (attempts.length === 0) {
     return (
@@ -56,7 +60,15 @@ export function RepTimelineSvg({ attempts, dict }: RepTimelineSvgProps) {
     .join(' ')
 
   const selected = attempts.find((a) => a.seq === selectedSeq) ?? attempts[0]
+  const evidenceView = resolveAttemptEvidenceView(selected, Boolean(sourceVideoFile))
   const yTicks = [0, maxDurSec / 2, maxDurSec]
+
+  const selectAndFocusIndex = (nextIdx: number) => {
+    const clamped = Math.max(0, Math.min(attempts.length - 1, nextIdx))
+    const nextAttempt = attempts[clamped]
+    setSelectedSeq(nextAttempt.seq)
+    nodeRefs.current.get(nextAttempt.seq)?.focus()
+  }
 
   return (
     <section className="panel" aria-label={dict.timelineTitle}>
@@ -140,8 +152,16 @@ export function RepTimelineSvg({ attempts, dict }: RepTimelineSvgProps) {
           return (
             <g
               key={a.seq}
+              ref={(el) => {
+                if (el) {
+                  nodeRefs.current.set(a.seq, el)
+                } else {
+                  nodeRefs.current.delete(a.seq)
+                }
+              }}
               tabIndex={0}
               role="button"
+              aria-pressed={isSelected}
               aria-label={`${dict.repSeqLabel}${a.seq}: ${dict.outcomes[a.outcome]}, ${formatSeconds(a.durationMs)}`}
               style={{ cursor: 'pointer', outline: 'none' }}
               onClick={() => setSelectedSeq(a.seq)}
@@ -151,11 +171,31 @@ export function RepTimelineSvg({ attempts, dict }: RepTimelineSvgProps) {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault()
                   setSelectedSeq(a.seq)
+                } else if (e.key === 'ArrowRight') {
+                  e.preventDefault()
+                  selectAndFocusIndex(idx + 1)
+                } else if (e.key === 'ArrowLeft') {
+                  e.preventDefault()
+                  selectAndFocusIndex(idx - 1)
+                } else if (e.key === 'Home') {
+                  e.preventDefault()
+                  selectAndFocusIndex(0)
+                } else if (e.key === 'End') {
+                  e.preventDefault()
+                  selectAndFocusIndex(attempts.length - 1)
                 }
               }}
             >
               {isSelected && (
-                <circle cx={x} cy={y} r="13" fill="none" stroke={color} strokeWidth="1.5" opacity="0.55" />
+                <circle
+                  cx={x}
+                  cy={y}
+                  r="13"
+                  fill="none"
+                  stroke={color}
+                  strokeWidth="1.5"
+                  opacity="0.55"
+                />
               )}
               {a.outcome === RepOutcome.REJECTED_REP ? (
                 <rect
@@ -213,6 +253,12 @@ export function RepTimelineSvg({ attempts, dict }: RepTimelineSvgProps) {
           </strong>
         </div>
         <div>
+          <span>{dict.repTimestampLabel}</span>
+          <strong className="tabular">
+            {formatTimestampMs(evidenceView.maxDepthTimestampMs ?? evidenceView.completionTimestampMs)}
+          </strong>
+        </div>
+        <div>
           <span>{dict.repDurationLabel}</span>
           <strong className="tabular">{formatSeconds(selected.durationMs)}</strong>
         </div>
@@ -225,11 +271,75 @@ export function RepTimelineSvg({ attempts, dict }: RepTimelineSvgProps) {
           <strong className="tabular">{Math.round(selected.minKneeAngleDeg)}°</strong>
         </div>
         <div>
-          <span>{dict.repConfLabel}</span>
-          <strong className="tabular">{Math.round(selected.meanConfidence * 100)}%</strong>
+          <span>{dict.repDepthRatioLabel}</span>
+          <strong className="tabular">{selected.minDescentRatio.toFixed(2)}</strong>
         </div>
+        <div>
+          <span>{dict.repConfLabel}</span>
+          <strong className="tabular">{Math.round(evidenceView.landmarkConfidence * 100)}%</strong>
+        </div>
+
+        <div className="evidence-phase-strip" style={{ gridColumn: '1 / -1' }}>
+          <div>
+            <span>{dict.repStartTsLabel}</span>
+            <strong className="tabular">{formatTimestampMs(evidenceView.startTimestampMs)}</strong>
+          </div>
+          <div>
+            <span>{dict.repMaxDepthTsLabel}</span>
+            <strong className="tabular">
+              {formatTimestampMs(evidenceView.maxDepthTimestampMs)}
+            </strong>
+          </div>
+          <div>
+            <span>{dict.repAscentTsLabel}</span>
+            <strong className="tabular">{formatTimestampMs(evidenceView.ascentTimestampMs)}</strong>
+          </div>
+          <div>
+            <span>{dict.repCompletionTsLabel}</span>
+            <strong className="tabular">
+              {formatTimestampMs(evidenceView.completionTimestampMs)}
+            </strong>
+          </div>
+          {evidenceView.faultTimestampMs !== null && (
+            <div>
+              <span>{dict.repFaultTsLabel}</span>
+              <strong className="tabular" style={{ color: '#ffb020' }}>
+                {formatTimestampMs(evidenceView.faultTimestampMs)}
+              </strong>
+            </div>
+          )}
+        </div>
+
         <div style={{ gridColumn: '1 / -1' }}>
           <span>{dict.reasons[selected.reasonCode]}</span>
+          {selected.tempoNote === 'FAST_TEMPO' && (
+            <div className="muted-note" style={{ color: '#4dc9ff', marginTop: 4 }}>
+              {dict.repFastTempoNote}
+            </div>
+          )}
+          {selected.tempoNote === 'SLOW_TEMPO' && (
+            <div className="muted-note" style={{ marginTop: 4 }}>
+              {dict.repSlowTempoNote}
+            </div>
+          )}
+        </div>
+
+        <div style={{ gridColumn: '1 / -1' }}>
+          {sourceVideoFile && !evidenceView.isLegacy && evidenceView.maxDepthTimestampMs !== null ? (
+            <RepEvidencePreview
+              sourceVideoFile={sourceVideoFile}
+              maxDepthTimestampMs={evidenceView.maxDepthTimestampMs}
+              faultTimestampMs={evidenceView.faultTimestampMs}
+              startTimestampMs={evidenceView.startTimestampMs}
+              completionTimestampMs={evidenceView.completionTimestampMs}
+              isRejected={selected.outcome === RepOutcome.REJECTED_REP}
+              dict={dict}
+            />
+          ) : (
+            <p className="muted-note">
+              {evidenceView.isLegacy ? dict.evidenceLegacyNote : dict.evidenceTimestampsOnlyNote}
+            </p>
+          )}
         </div>
       </div>
     </section>

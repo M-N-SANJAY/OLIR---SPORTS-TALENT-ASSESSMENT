@@ -39,10 +39,15 @@ export interface FileValidationResult {
   reason?: VideoFailureReason
 }
 
+export interface SeekFrameResult {
+  frameTimestampMs?: number
+  isNewFrame?: boolean
+}
+
 export interface SequentialVideoSource {
   getDurationMs(): number
   getDimensions(): { width: number; height: number }
-  seekToMs(targetMs: number, signal?: AbortSignal): Promise<void>
+  seekToMs(targetMs: number, signal?: AbortSignal): Promise<void | SeekFrameResult>
   dispose(): void
 }
 
@@ -308,6 +313,7 @@ export async function extractVideoPoseFramesSequential(params: {
 
   const frames: PoseFrameInput[] = []
   let poseDetectedFrames = 0
+  let lastPushedTs = Number.NEGATIVE_INFINITY
 
   for (let i = 0; i < totalFrames; i += 1) {
     if (signal?.aborted) {
@@ -325,8 +331,9 @@ export async function extractVideoPoseFramesSequential(params: {
 
     const mediaTimeMs = Math.max(0, Math.min(maxMediaTimeMs, Math.round(i * frameIntervalMs)))
 
+    let seekRes: void | SeekFrameResult
     try {
-      await source.seekToMs(mediaTimeMs, signal)
+      seekRes = await source.seekToMs(mediaTimeMs, signal)
     } catch {
       if (signal?.aborted) {
         return {
@@ -365,7 +372,26 @@ export async function extractVideoPoseFramesSequential(params: {
       }
     }
 
-    const detection = detector.detectAt(mediaTimeMs)
+    const effectiveTs =
+      seekRes && typeof seekRes.frameTimestampMs === 'number' && Number.isFinite(seekRes.frameTimestampMs)
+        ? seekRes.frameTimestampMs
+        : mediaTimeMs
+    const isDuplicate =
+      (seekRes && seekRes.isNewFrame === false) || effectiveTs <= lastPushedTs
+    if (isDuplicate) {
+      onProgress?.({
+        phase: 'DECODING',
+        frameIndex: i + 1,
+        totalFrames,
+        mediaTimeMs: effectiveTs,
+        durationMs,
+      })
+      await yieldFn()
+      continue
+    }
+
+    const detection = detector.detectAt(effectiveTs)
+    lastPushedTs = effectiveTs
     const clonedPoses = detection.allPosesLandmarks.map(clonePose)
     const clonedWorlds = detection.allPosesWorldLandmarks.map(clonePose)
     if (clonedPoses.length > 0 && clonedPoses[0].length > 0) {
@@ -373,11 +399,13 @@ export async function extractVideoPoseFramesSequential(params: {
     }
 
     const frame: PoseFrameInput = {
-      timestampMs: mediaTimeMs,
+      timestampMs: effectiveTs,
       landmarks: clonedPoses[0] ?? [],
       worldLandmarks: clonedWorlds[0],
       allPosesLandmarks: clonedPoses,
       frameLuma: detection.frameLuma,
+      frameWidth: dims.width,
+      frameHeight: dims.height,
     }
     frames.push(frame)
 
@@ -386,7 +414,7 @@ export async function extractVideoPoseFramesSequential(params: {
       phase: 'DECODING',
       frameIndex: i + 1,
       totalFrames,
-      mediaTimeMs,
+      mediaTimeMs: effectiveTs,
       durationMs,
     })
 
@@ -683,7 +711,8 @@ function findLeadInBaseline(
     maxAnkleXDrift: 0.045,
   }
 
-  for (let start = 0; start <= samples.length - protocol.calibrationFrames; start += 1) {
+  const minLeadInFrames = Math.min(protocol.calibrationFrames, 10)
+  for (let start = 0; start <= samples.length - minLeadInFrames; start += 1) {
     if (!isSampleStandingCandidate(samples[start], criteria, protocol.calibrationMinHipKneeSpan)) {
       continue
     }
@@ -716,7 +745,7 @@ function findLeadInBaseline(
 
       const count = end - start + 1
       const elapsed = s.timestampMs - samples[start].timestampMs
-      if (count >= protocol.calibrationFrames && elapsed >= protocol.calibrationMinDurationMs) {
+      if (count >= minLeadInFrames && elapsed >= protocol.calibrationMinDurationMs) {
         const evaluated = evaluateStandingWindow(samples, start, end, criteria, protocol)
         if (evaluated) {
           initialEnd = end
@@ -765,7 +794,7 @@ function findLeadInBaseline(
     const refineLimit = Math.min(roughDwellEnd, start + 180)
     for (
       let subStart = start;
-      subStart <= refineLimit - protocol.calibrationFrames + 1;
+      subStart <= refineLimit - minLeadInFrames + 1;
       subStart += 1
     ) {
       if (
@@ -799,7 +828,7 @@ function findLeadInBaseline(
 
         const count = subEnd - subStart + 1
         const elapsed = s.timestampMs - samples[subStart].timestampMs
-        if (count >= protocol.calibrationFrames && elapsed >= protocol.calibrationMinDurationMs) {
+        if (count >= minLeadInFrames && elapsed >= protocol.calibrationMinDurationMs) {
           const candidate = evaluateStandingWindow(samples, subStart, subEnd, criteria, protocol)
           if (candidate && candidate.instabilityScore < bestEval.instabilityScore) {
             bestEval = candidate
@@ -832,7 +861,7 @@ function findLongestRecoveredHold(
   samples: readonly ScannedSample[],
   protocol: ExerciseProtocolConfig,
 ): RecoveredBaselineResult | null {
-  const minFrames = 15
+  const minFrames = 8
   const minDurationMs = 500
   const criteria: StandingWindowCriteria = {
     minAngleDeg: 158,
@@ -920,7 +949,7 @@ function findInterRepPlateausBaseline(
   samples: readonly ScannedSample[],
   protocol: ExerciseProtocolConfig,
 ): RecoveredBaselineResult | null {
-  const minFrames = 6
+  const minFrames = 4
   const minDurationMs = 200
   const criteria: StandingWindowCriteria = {
     minAngleDeg: 160,
@@ -1114,7 +1143,7 @@ function resolveRecoveredReplayBoundary(
 
   let recStart = -1
   let recConfirm = -1
-  const minRecFrames = 6
+  const minRecFrames = 3
   const minRecDurationMs = 165
 
   for (let s = arrivalIndex; s <= samples.length - minRecFrames; s += 1) {
@@ -1386,7 +1415,7 @@ export function analyzeUploadedPoseSequence(
     }
   }
 
-  if (usableFrames < 12 || trackingAvailabilityPct < 25) {
+  if (usableFrames < 8 || trackingAvailabilityPct < 25) {
     return {
       report: {
         analysisStatus: 'INSUFFICIENT_POSE_TRACKING',
@@ -1479,13 +1508,18 @@ export function analyzeUploadedPoseSequence(
   fsm.seedVerifiedBaseline(baseline, {
     awaitInitialStanding,
     scoringStartTimestampMs: frames[scoringStartIndex]?.timestampMs,
+    timestampOriginMs: 0,
+    evidenceAvailability: 'VIDEO_SEEKABLE',
   })
 
   for (let i = replayStartIndex; i < frames.length; i += 1) {
     fsm.update(frames[i])
   }
 
-  const attempts = fsm.getHistory().map((a) => ({ ...a }))
+  const attempts = fsm.getHistory().map((a) => ({
+    ...a,
+    ...(a.evidence ? { evidence: { ...a.evidence } } : {}),
+  }))
 
   return {
     report: {
@@ -1531,7 +1565,12 @@ export function buildUploadedVideoSession(params: {
     verificationStatus: VerificationStatus.UNVERIFIED_UPLOAD,
     syncState: 'SAVED_LOCAL',
     dataProvenance: 'MEASURED',
-    attempts: attempts.map((a) => ({ ...a })),
+    attempts: attempts.map((a) => ({
+      ...a,
+      ...(a.evidence
+        ? { evidence: { ...a.evidence, attemptId: `${params.sessionId}-rep-${a.seq}` } }
+        : {}),
+    })),
     metrics: computeSessionMetrics(attempts),
     telemetry: {
       ...params.telemetry,
@@ -1619,25 +1658,68 @@ export async function createHtmlVideoSequentialSource(
   const width = videoEl.videoWidth
   const height = videoEl.videoHeight
 
+  let sigCanvas: HTMLCanvasElement | null =
+    typeof document !== 'undefined' ? document.createElement('canvas') : null
+  if (sigCanvas) {
+    sigCanvas.width = 32
+    sigCanvas.height = 24
+  }
+  let sigCtx: CanvasRenderingContext2D | null = sigCanvas
+    ? sigCanvas.getContext('2d', { willReadFrequently: true })
+    : null
+  let prevSig: Uint8ClampedArray | null = null
+  let lastUniqueTargetMs = Number.NEGATIVE_INFINITY
+
   return {
     getDurationMs: () => durationMs,
     getDimensions: () => ({ width, height }),
-    async seekToMs(targetMs: number, abortSignal?: AbortSignal): Promise<void> {
+    async seekToMs(targetMs: number, abortSignal?: AbortSignal): Promise<SeekFrameResult> {
       const targetSec = Math.max(0, targetMs / 1000)
-      if (videoEl.readyState >= 2 && Math.abs(videoEl.currentTime - targetSec) < 0.001) {
-        return
+      if (!(videoEl.readyState >= 2 && Math.abs(videoEl.currentTime - targetSec) < 0.001)) {
+        const seekPromise = waitForEventWithTimeout(
+          videoEl,
+          'seeked',
+          'error',
+          5_000,
+          abortSignal,
+        )
+        videoEl.currentTime = targetSec
+        await seekPromise
       }
-      const seekPromise = waitForEventWithTimeout(
-        videoEl,
-        'seeked',
-        'error',
-        5_000,
-        abortSignal,
-      )
-      videoEl.currentTime = targetSec
-      await seekPromise
+
+      const actualMs = Math.max(0, Math.round(videoEl.currentTime * 1000))
+      if (!sigCtx) {
+        return { frameTimestampMs: actualMs, isNewFrame: true }
+      }
+
+      try {
+        sigCtx.drawImage(videoEl, 0, 0, 32, 24)
+        const curr = sigCtx.getImageData(0, 0, 32, 24).data
+        let maxDiff = 255
+        if (prevSig !== null) {
+          maxDiff = 0
+          for (let k = 0; k < curr.length; k += 1) {
+            const d = Math.abs(curr[k] - prevSig[k])
+            if (d > maxDiff) maxDiff = d
+          }
+        }
+        if (prevSig !== null && maxDiff === 0 && targetMs - lastUniqueTargetMs < 200) {
+          return { frameTimestampMs: actualMs, isNewFrame: false }
+        }
+        if (!prevSig) {
+          prevSig = new Uint8ClampedArray(curr.length)
+        }
+        prevSig.set(curr)
+        lastUniqueTargetMs = targetMs
+      } catch {
+        return { frameTimestampMs: actualMs, isNewFrame: true }
+      }
+      return { frameTimestampMs: actualMs, isNewFrame: true }
     },
     dispose(): void {
+      prevSig = null
+      sigCanvas = null
+      sigCtx = null
       videoEl.pause()
       videoEl.removeAttribute('src')
       videoEl.load()

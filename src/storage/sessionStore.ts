@@ -4,6 +4,7 @@ import {
   type StoredWorkoutSession,
 } from '../analytics/sessionMetrics'
 import {
+  EvidenceAvailability,
   VerificationStatus,
   type RepAttemptRecord,
   type RuntimeTelemetry,
@@ -74,14 +75,32 @@ interface OlirDbSchema extends DBSchema {
   }
 }
 
-function cloneAttempts(attempts: readonly RepAttemptRecord[]): RepAttemptRecord[] {
-  return attempts.map((a) => ({ ...a }))
+function cloneAttempts(
+  attempts: readonly RepAttemptRecord[],
+  normalizeStoredAvailability = false,
+): RepAttemptRecord[] {
+  return attempts.map((a) => ({
+    ...a,
+    ...(a.evidence
+      ? {
+          evidence: {
+            ...a.evidence,
+            availability: normalizeStoredAvailability
+              ? EvidenceAvailability.TIMESTAMPS_ONLY
+              : a.evidence.availability,
+          },
+        }
+      : {}),
+  }))
 }
 
-function cloneSession(session: StoredWorkoutSession): StoredWorkoutSession {
+function cloneSession(
+  session: StoredWorkoutSession,
+  normalizeStoredAvailability = false,
+): StoredWorkoutSession {
   return {
     ...session,
-    attempts: cloneAttempts(session.attempts),
+    attempts: cloneAttempts(session.attempts, normalizeStoredAvailability),
     metrics: {
       ...session.metrics,
       reasonBreakdown: { ...session.metrics.reasonBreakdown },
@@ -91,10 +110,13 @@ function cloneSession(session: StoredWorkoutSession): StoredWorkoutSession {
   }
 }
 
-function cloneDraft(draft: DraftWorkout): DraftWorkout {
+function cloneDraft(
+  draft: DraftWorkout,
+  normalizeStoredAvailability = false,
+): DraftWorkout {
   return {
     ...draft,
-    attempts: cloneAttempts(draft.attempts),
+    attempts: cloneAttempts(draft.attempts, normalizeStoredAvailability),
   }
 }
 
@@ -130,7 +152,7 @@ export function createIndexedDbStorageAdapter(): WorkoutStorageAdapter {
     async listSessions(limit = 30) {
       const db = await getDb()
       const all = await db.getAllFromIndex('sessions', 'by-endedAt')
-      return all.reverse().slice(0, limit).map(cloneSession)
+      return all.reverse().slice(0, limit).map((s) => cloneSession(s))
     },
     async saveDraft(draft) {
       const db = await getDb()
@@ -184,7 +206,7 @@ export function createMemoryStorageAdapter(): WorkoutStorageAdapter {
       return Array.from(sessions.values())
         .sort((a, b) => b.endedAtIso.localeCompare(a.endedAtIso))
         .slice(0, limit)
-        .map(cloneSession)
+        .map((s) => cloneSession(s))
     },
     async saveDraft(draft) {
       activeDraft = cloneDraft(draft)
@@ -230,7 +252,7 @@ export function createSessionStore(adapter: WorkoutStorageAdapter): SessionStore
 
   return {
     async saveSession(session) {
-      const snapshot = cloneSession(session)
+      const snapshot = cloneSession(session, true)
       try {
         await enqueue(() => adapter.saveSession(snapshot))
       } catch {
@@ -248,7 +270,7 @@ export function createSessionStore(adapter: WorkoutStorageAdapter): SessionStore
     },
 
     async saveDraft(draft) {
-      const snapshot = cloneDraft(draft)
+      const snapshot = cloneDraft(draft, true)
       if (snapshot.runGeneration < minAcceptedDraftGeneration) {
         return
       }
@@ -350,7 +372,7 @@ export function createSessionStore(adapter: WorkoutStorageAdapter): SessionStore
             verificationStatus: VerificationStatus.LOCAL_RECORDED_AWAITING_SYNC,
             syncState: 'SAVED_LOCAL',
             dataProvenance: 'MEASURED',
-            attempts: cloneAttempts(draft.attempts),
+            attempts: cloneAttempts(draft.attempts, true),
             metrics: computeSessionMetrics(draft.attempts),
             telemetry: { ...fallbackTelemetry },
             language,

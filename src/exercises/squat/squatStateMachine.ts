@@ -3,6 +3,7 @@ import { SquatFeatureExtractor } from '../../cv/featureExtractor'
 import {
   ActiveLeg,
   DepthTier,
+  EvidenceAvailability,
   RepOutcome,
   RepReasonCode,
   SquatPhase,
@@ -12,6 +13,7 @@ import {
   type RepAttemptRecord,
   type SquatStepResult,
   type StandingBaseline,
+  type TempoCoachingNote,
 } from '../types'
 import { DEFAULT_SQUAT_PROTOCOL } from './squatProtocol'
 
@@ -28,19 +30,39 @@ function median(values: readonly number[]): number {
 
 interface ActiveCycle {
   startMs: number
+  bottomValidatedMs: number | null
+  maxDepthMs: number
+  ascentStartMs: number | null
+  firstFaultMs: number | null
   minAngleDeg: number
   minDescentRatio: number
   bottomDwellFrames: number
+  bottomDwellStartMs: number | null
   hadBottomValidated: boolean
   isBelowParallel: boolean
-  postureBroken: boolean
-  ankleDrifted: boolean
+  ascentConfirmFrames: number
+  ascentConfirmStartMs: number | null
+  reDescentDwellFrames: number
+  reDescentStartMs: number | null
+  postureBrokenFrames: number
+  ankleDriftFrames: number
   confidenceSum: number
   sampleCount: number
   maxAscentAngleDeg: number
   maxAscentRatio: number
   standingDwellFrames: number
+  standingDwellStartMs: number | null
   viewpoint: ViewpointKind
+  prevDescentRatio: number
+}
+
+interface EventEvidenceInput {
+  startMs: number
+  bottomValidatedMs: number | null
+  maxDepthMs: number
+  ascentStartMs: number | null
+  faultMs: number | null
+  tempoNote?: TempoCoachingNote
 }
 
 function isInFlightPhase(phase: SquatPhase): boolean {
@@ -78,7 +100,15 @@ export class SquatStateMachine {
   private pausedReason: 'LOW_CONFIDENCE' | 'OUT_OF_FRAME' | 'SECOND_PERSON' | 'LOW_LIGHT' | null
   private awaitingInitialStanding: boolean
   private initialStandingDwell: number
+  private initialStandingStartMs: number | null
+  private awaitingStandingReArm: boolean
+  private reArmStandingDwell: number
+  private reArmStartMs: number | null
   private scoringStartTimestampMs: number | null
+  private lastFrameTimestampMs: number | null
+  private lastStepResult: SquatStepResult | null
+  private firstFrameTimestampMs: number | null
+  private evidenceAvailability: EvidenceAvailability
   private history: RepAttemptRecord[]
 
   constructor(config: ExerciseProtocolConfig = DEFAULT_SQUAT_PROTOCOL) {
@@ -103,7 +133,15 @@ export class SquatStateMachine {
     this.pausedReason = null
     this.awaitingInitialStanding = false
     this.initialStandingDwell = 0
+    this.initialStandingStartMs = null
+    this.awaitingStandingReArm = false
+    this.reArmStandingDwell = 0
+    this.reArmStartMs = null
     this.scoringStartTimestampMs = null
+    this.lastFrameTimestampMs = null
+    this.lastStepResult = null
+    this.firstFrameTimestampMs = null
+    this.evidenceAvailability = EvidenceAvailability.TIMESTAMPS_ONLY
     this.history = []
   }
 
@@ -144,7 +182,15 @@ export class SquatStateMachine {
     this.pausedReason = null
     this.awaitingInitialStanding = false
     this.initialStandingDwell = 0
+    this.initialStandingStartMs = null
+    this.awaitingStandingReArm = false
+    this.reArmStandingDwell = 0
+    this.reArmStartMs = null
     this.scoringStartTimestampMs = null
+    this.lastFrameTimestampMs = null
+    this.lastStepResult = null
+    this.firstFrameTimestampMs = null
+    this.evidenceAvailability = EvidenceAvailability.TIMESTAMPS_ONLY
     this.history = []
   }
 
@@ -159,7 +205,13 @@ export class SquatStateMachine {
     this.pausedReason = null
     this.awaitingInitialStanding = false
     this.initialStandingDwell = 0
+    this.initialStandingStartMs = null
+    this.awaitingStandingReArm = false
+    this.reArmStandingDwell = 0
+    this.reArmStartMs = null
     this.scoringStartTimestampMs = null
+    this.lastFrameTimestampMs = null
+    this.lastStepResult = null
     this.phase = SquatPhase.UNREADY
   }
 
@@ -173,7 +225,12 @@ export class SquatStateMachine {
    */
   seedVerifiedBaseline(
     baseline: StandingBaseline,
-    options?: { awaitInitialStanding?: boolean; scoringStartTimestampMs?: number },
+    options?: {
+      awaitInitialStanding?: boolean
+      scoringStartTimestampMs?: number
+      timestampOriginMs?: number
+      evidenceAvailability?: EvidenceAvailability
+    },
   ): void {
     this.extractor.reset()
     this.clearCalibration()
@@ -186,11 +243,23 @@ export class SquatStateMachine {
     this.phase = SquatPhase.READY_STANDING
     this.awaitingInitialStanding = Boolean(options?.awaitInitialStanding)
     this.initialStandingDwell = 0
+    this.initialStandingStartMs = null
+    this.awaitingStandingReArm = false
+    this.reArmStandingDwell = 0
+    this.reArmStartMs = null
     this.scoringStartTimestampMs =
       typeof options?.scoringStartTimestampMs === 'number' &&
       Number.isFinite(options.scoringStartTimestampMs)
         ? options.scoringStartTimestampMs
         : null
+    this.lastFrameTimestampMs = null
+    this.lastStepResult = null
+    this.firstFrameTimestampMs =
+      typeof options?.timestampOriginMs === 'number' && Number.isFinite(options.timestampOriginMs)
+        ? options.timestampOriginMs
+        : null
+    this.evidenceAvailability =
+      options?.evidenceAvailability ?? EvidenceAvailability.TIMESTAMPS_ONLY
   }
 
   /**
@@ -207,7 +276,13 @@ export class SquatStateMachine {
     this.pausedReason = null
     this.awaitingInitialStanding = false
     this.initialStandingDwell = 0
+    this.initialStandingStartMs = null
+    this.awaitingStandingReArm = false
+    this.reArmStandingDwell = 0
+    this.reArmStartMs = null
     this.scoringStartTimestampMs = null
+    this.lastFrameTimestampMs = null
+    this.lastStepResult = null
     if (this.baseline !== null) {
       this.phase = SquatPhase.READY_STANDING
     } else {
@@ -235,20 +310,59 @@ export class SquatStateMachine {
     meanConfidence: number,
     viewpoint: ViewpointKind,
     timestampMs: number,
+    evInput: EventEvidenceInput,
   ): RepAttemptRecord {
     this.seqCounter += 1
+    const origin = this.firstFrameTimestampMs ?? 0
+    const relTs = (raw: number) => Math.max(0, Math.round(raw - origin))
+    const safeMinAngle = Number.isFinite(minKneeAngleDeg) ? minKneeAngleDeg : 0
+    const safeMinRatio = Number.isFinite(minDescentRatio) ? minDescentRatio : 1
+    const safeDur = Math.max(0, Math.round(durationMs))
+    const safeConf = clamp(meanConfidence, 0, 1)
+
+    const startTs = relTs(evInput.startMs)
+    const bottomTs =
+      evInput.bottomValidatedMs !== null ? Math.max(startTs, relTs(evInput.bottomValidatedMs)) : null
+    const maxDepthTs = Math.max(bottomTs ?? startTs, relTs(evInput.maxDepthMs))
+    const completionTs = Math.max(maxDepthTs, relTs(timestampMs))
+    const ascentTs =
+      evInput.ascentStartMs !== null
+        ? Math.min(completionTs, Math.max(maxDepthTs, relTs(evInput.ascentStartMs)))
+        : null
+    const faultTs =
+      evInput.faultMs !== null
+        ? Math.min(completionTs, Math.max(startTs, relTs(evInput.faultMs)))
+        : null
+
     const record: RepAttemptRecord = {
       seq: this.seqCounter,
       outcome,
       reasonCode,
       depthTier,
-      durationMs: Math.max(0, Math.round(durationMs)),
-      minKneeAngleDeg: Number.isFinite(minKneeAngleDeg) ? minKneeAngleDeg : 0,
-      minDescentRatio: Number.isFinite(minDescentRatio) ? minDescentRatio : 1,
+      durationMs: safeDur,
+      minKneeAngleDeg: safeMinAngle,
+      minDescentRatio: safeMinRatio,
       returnAngleDeg: Number.isFinite(returnAngleDeg) ? returnAngleDeg : 0,
-      meanConfidence: clamp(meanConfidence, 0, 1),
+      meanConfidence: safeConf,
       viewpoint,
       timestampMs,
+      ...(evInput.tempoNote ? { tempoNote: evInput.tempoNote } : {}),
+      evidence: {
+        attemptId: `rep-${this.seqCounter}`,
+        startTimestampMs: startTs,
+        bottomTimestampMs: bottomTs,
+        maxDepthTimestampMs: maxDepthTs,
+        ascentTimestampMs: ascentTs,
+        completionTimestampMs: completionTs,
+        faultTimestampMs: faultTs,
+        minKneeAngleDeg: safeMinAngle,
+        minDescentRatio: safeMinRatio,
+        durationMs: safeDur,
+        landmarkConfidence: safeConf,
+        outcome,
+        reasonCode,
+        availability: this.evidenceAvailability,
+      },
     }
     this.history.push(record)
 
@@ -272,19 +386,71 @@ export class SquatStateMachine {
   ): ActiveCycle {
     return {
       startMs: timestampMs,
+      bottomValidatedMs: null,
+      maxDepthMs: timestampMs,
+      ascentStartMs: null,
+      firstFaultMs: null,
       minAngleDeg: kneeAngleDeg,
       minDescentRatio: descentRatio,
       bottomDwellFrames: 0,
+      bottomDwellStartMs: null,
       hadBottomValidated: false,
       isBelowParallel: false,
-      postureBroken: false,
-      ankleDrifted: false,
+      ascentConfirmFrames: 0,
+      ascentConfirmStartMs: null,
+      reDescentDwellFrames: 0,
+      reDescentStartMs: null,
+      postureBrokenFrames: 0,
+      ankleDriftFrames: 0,
       confidenceSum: confidence,
       sampleCount: 1,
       maxAscentAngleDeg: kneeAngleDeg,
       maxAscentRatio: descentRatio,
       standingDwellFrames: 0,
+      standingDwellStartMs: null,
       viewpoint,
+      prevDescentRatio: descentRatio,
+    }
+  }
+
+  private updateDeepestMetrics(
+    cyc: ActiveCycle,
+    kneeAngle: number,
+    descentRatio: number,
+    timestampMs: number,
+  ): void {
+    if (descentRatio < cyc.minDescentRatio) {
+      cyc.minDescentRatio = descentRatio
+      cyc.maxDepthMs = timestampMs
+    }
+    if (kneeAngle < cyc.minAngleDeg) {
+      cyc.minAngleDeg = kneeAngle
+      if (descentRatio <= cyc.minDescentRatio + 0.04) {
+        cyc.maxDepthMs = timestampMs
+      }
+    }
+    if (cyc.ascentStartMs !== null && cyc.maxDepthMs > cyc.ascentStartMs) {
+      cyc.ascentStartMs = cyc.maxDepthMs
+    }
+  }
+
+  private accumulatePostureFaults(
+    cyc: ActiveCycle,
+    isPosturePlausible: boolean,
+    ankleDrifted: boolean,
+    timestampMs: number,
+  ): void {
+    if (!isPosturePlausible) {
+      cyc.postureBrokenFrames += 1
+      if (cyc.postureBrokenFrames >= 2 && cyc.firstFaultMs === null) {
+        cyc.firstFaultMs = timestampMs
+      }
+    }
+    if (ankleDrifted) {
+      cyc.ankleDriftFrames += 1
+      if (cyc.ankleDriftFrames >= 2 && cyc.firstFaultMs === null) {
+        cyc.firstFaultMs = timestampMs
+      }
     }
   }
 
@@ -326,10 +492,22 @@ export class SquatStateMachine {
     activeLeg: ActiveLeg,
     event: RepAttemptRecord | null,
   ): SquatStepResult {
+    const minCalibUniqueFrames = Math.min(this.config.calibrationFrames, 10)
+    const calibElapsed =
+      this.calibStartMs !== null && this.lastFrameTimestampMs !== null
+        ? Math.max(0, this.lastFrameTimestampMs - this.calibStartMs)
+        : 0
     const progress =
       this.baseline !== null
         ? 1
-        : clamp(this.calibAngles.length / this.config.calibrationFrames, 0, 1)
+        : clamp(
+            Math.min(
+              this.calibAngles.length / minCalibUniqueFrames,
+              calibElapsed / Math.max(1, this.config.calibrationMinDurationMs),
+            ),
+            0,
+            1,
+          )
 
     const bottomTarget =
       viewpoint === ViewpointKind.FRONTAL
@@ -338,7 +516,7 @@ export class SquatStateMachine {
     const romProgress =
       descentRatio === null ? 0 : clamp((1 - descentRatio) / Math.max(0.2, 1 - bottomTarget), 0, 1.1)
 
-    return {
+    const result: SquatStepResult = {
       phase: this.phase,
       validReps: this.validReps,
       invalidReps: this.invalidReps,
@@ -355,9 +533,23 @@ export class SquatStateMachine {
       event,
       trackingPausedReason: this.pausedReason,
     }
+    this.lastStepResult = result
+    return result
   }
 
   update(frame: PoseFrameInput): SquatStepResult {
+    if (this.firstFrameTimestampMs === null) {
+      this.firstFrameTimestampMs = frame.timestampMs
+    }
+    if (
+      this.lastFrameTimestampMs !== null &&
+      frame.timestampMs <= this.lastFrameTimestampMs &&
+      this.lastStepResult !== null
+    ) {
+      return { ...this.lastStepResult, event: null }
+    }
+    this.lastFrameTimestampMs = frame.timestampMs
+
     const features = this.extractor.update(frame)
     const readiness = evaluateCameraReadiness(frame, features.viewpoint)
 
@@ -426,8 +618,9 @@ export class SquatStateMachine {
       }
 
       const elapsedMs = frame.timestampMs - this.calibStartMs
+      const minCalibUniqueFrames = Math.min(this.config.calibrationFrames, 10)
       if (
-        this.calibAngles.length >= this.config.calibrationFrames &&
+        this.calibAngles.length >= minCalibUniqueFrames &&
         elapsedMs >= this.config.calibrationMinDurationMs
       ) {
         this.baseline = {
@@ -522,9 +715,19 @@ export class SquatStateMachine {
           cyc && cyc.sampleCount > 0 ? cyc.confidenceSum / cyc.sampleCount : features.confidence,
           cyc ? cyc.viewpoint : features.viewpoint,
           frame.timestampMs,
+          {
+            startMs: cyc ? cyc.startMs : frame.timestampMs,
+            bottomValidatedMs: cyc ? cyc.bottomValidatedMs : null,
+            maxDepthMs: cyc ? cyc.maxDepthMs : frame.timestampMs,
+            ascentStartMs: cyc ? cyc.ascentStartMs : null,
+            faultMs: frame.timestampMs,
+          },
         )
         this.activeCycle = null
         this.pausedEmittedAbort = true
+        this.awaitingStandingReArm = true
+        this.reArmStandingDwell = 0
+        this.reArmStartMs = null
       }
 
       if (canResume) {
@@ -599,14 +802,57 @@ export class SquatStateMachine {
         features.isPosturePlausible &&
         !ankleDrifted
       if (inStandingBand) {
+        if (this.initialStandingDwell === 0) {
+          this.initialStandingStartMs = frame.timestampMs
+        }
         this.initialStandingDwell += 1
-        if (this.initialStandingDwell >= this.config.standingDwellFrames) {
+        if (
+          this.initialStandingDwell >= this.config.standingDwellFrames &&
+          frame.timestampMs - (this.initialStandingStartMs ?? frame.timestampMs) >= 30
+        ) {
           this.awaitingInitialStanding = false
           this.initialStandingDwell = 0
+          this.initialStandingStartMs = null
         }
       } else {
         this.initialStandingDwell = 0
+        this.initialStandingStartMs = null
       }
+      return this.buildResult(
+        readiness,
+        descentRatio,
+        kneeAngle,
+        features.confidence,
+        features.viewpoint,
+        features.activeLeg,
+        emittedEvent,
+      )
+    }
+
+    if (this.awaitingStandingReArm) {
+      const inStandingBand =
+        descentRatio >= this.config.standingReturnRatioMin &&
+        kneeAngle >= baseline.standingAngleDeg - this.config.standingReturnAngleMarginDeg &&
+        features.isPosturePlausible &&
+        !ankleDrifted
+      if (inStandingBand) {
+        if (this.reArmStandingDwell === 0) {
+          this.reArmStartMs = frame.timestampMs
+        }
+        this.reArmStandingDwell += 1
+        if (
+          this.reArmStandingDwell >= this.config.standingDwellFrames &&
+          frame.timestampMs - (this.reArmStartMs ?? frame.timestampMs) >= 30
+        ) {
+          this.awaitingStandingReArm = false
+          this.reArmStandingDwell = 0
+          this.reArmStartMs = null
+        }
+      } else {
+        this.reArmStandingDwell = 0
+        this.reArmStartMs = null
+      }
+      this.phase = SquatPhase.READY_STANDING
       return this.buildResult(
         readiness,
         descentRatio,
@@ -635,8 +881,12 @@ export class SquatStateMachine {
             features.confidence,
             features.viewpoint,
           )
-          if (!features.isPosturePlausible) this.activeCycle.postureBroken = true
-          if (ankleDrifted) this.activeCycle.ankleDrifted = true
+          this.accumulatePostureFaults(
+            this.activeCycle,
+            features.isPosturePlausible,
+            ankleDrifted,
+            frame.timestampMs,
+          )
           this.phase = SquatPhase.DESCENDING
         }
         break
@@ -655,14 +905,14 @@ export class SquatStateMachine {
         this.activeCycle = cyc
         cyc.confidenceSum += features.confidence
         cyc.sampleCount += 1
-        if (!features.isPosturePlausible) cyc.postureBroken = true
-        if (ankleDrifted) cyc.ankleDrifted = true
-
-        if (kneeAngle < cyc.minAngleDeg) cyc.minAngleDeg = kneeAngle
-        if (descentRatio < cyc.minDescentRatio) cyc.minDescentRatio = descentRatio
+        this.accumulatePostureFaults(cyc, features.isPosturePlausible, ankleDrifted, frame.timestampMs)
+        this.updateDeepestMetrics(cyc, kneeAngle, descentRatio, frame.timestampMs)
 
         const atDepth = this.depthGateMet(features.viewpoint, descentRatio, kneeAngle, baseline)
         if (atDepth && features.isPosturePlausible && !ankleDrifted) {
+          if (cyc.bottomDwellFrames === 0) {
+            cyc.bottomDwellStartMs = frame.timestampMs
+          }
           cyc.bottomDwellFrames += 1
           if (
             descentRatio <= this.config.belowParallelRatioMax ||
@@ -670,23 +920,30 @@ export class SquatStateMachine {
           ) {
             cyc.isBelowParallel = true
           }
-          if (cyc.bottomDwellFrames >= this.config.bottomDwellFrames) {
+          if (
+            cyc.bottomDwellFrames >= this.config.bottomDwellFrames &&
+            frame.timestampMs - (cyc.bottomDwellStartMs ?? frame.timestampMs) >= 30
+          ) {
             cyc.hadBottomValidated = true
+            cyc.bottomValidatedMs = frame.timestampMs
             cyc.maxAscentAngleDeg = kneeAngle
             cyc.maxAscentRatio = descentRatio
             this.phase = SquatPhase.BOTTOM_VALIDATED
           }
         } else {
           cyc.bottomDwellFrames = 0
+          cyc.bottomDwellStartMs = null
           const reversedShallow =
             kneeAngle >= cyc.minAngleDeg + this.config.shallowReversalAngleDeg ||
             descentRatio >= cyc.minDescentRatio + this.config.shallowReversalRatio
           if (reversedShallow) {
+            cyc.ascentStartMs = frame.timestampMs
             cyc.maxAscentAngleDeg = kneeAngle
             cyc.maxAscentRatio = descentRatio
             this.phase = SquatPhase.ASCENDING
           }
         }
+        cyc.prevDescentRatio = descentRatio
         break
       }
 
@@ -694,11 +951,8 @@ export class SquatStateMachine {
         const cyc = this.activeCycle!
         cyc.confidenceSum += features.confidence
         cyc.sampleCount += 1
-        if (!features.isPosturePlausible) cyc.postureBroken = true
-        if (ankleDrifted) cyc.ankleDrifted = true
-
-        if (kneeAngle < cyc.minAngleDeg) cyc.minAngleDeg = kneeAngle
-        if (descentRatio < cyc.minDescentRatio) cyc.minDescentRatio = descentRatio
+        this.accumulatePostureFaults(cyc, features.isPosturePlausible, ankleDrifted, frame.timestampMs)
+        this.updateDeepestMetrics(cyc, kneeAngle, descentRatio, frame.timestampMs)
         if (
           descentRatio <= this.config.belowParallelRatioMax ||
           kneeAngle < this.config.belowParallelAngleMax
@@ -706,14 +960,42 @@ export class SquatStateMachine {
           cyc.isBelowParallel = true
         }
 
-        const reversed =
-          kneeAngle >= cyc.minAngleDeg + this.config.bottomReversalAngleDeg ||
-          descentRatio >= cyc.minDescentRatio + this.config.bottomReversalRatio
-        if (reversed) {
-          cyc.maxAscentAngleDeg = kneeAngle
-          cyc.maxAscentRatio = descentRatio
-          this.phase = SquatPhase.ASCENDING
+        const hipRising =
+          descentRatio >= cyc.minDescentRatio + this.config.bottomReversalRatio &&
+          descentRatio >= cyc.prevDescentRatio - 0.015
+        const kneeExtending = kneeAngle >= cyc.minAngleDeg + this.config.bottomReversalAngleDeg
+
+        if (hipRising && kneeExtending) {
+          if (cyc.ascentConfirmFrames === 0) {
+            cyc.ascentConfirmStartMs = frame.timestampMs
+          }
+          cyc.ascentConfirmFrames += 1
+          if (
+            cyc.ascentConfirmFrames >= 2 &&
+            frame.timestampMs - (cyc.ascentConfirmStartMs ?? frame.timestampMs) >= 30
+          ) {
+            cyc.ascentStartMs = Math.max(
+              cyc.maxDepthMs,
+              cyc.ascentConfirmStartMs ?? frame.timestampMs,
+            )
+            cyc.maxAscentAngleDeg = kneeAngle
+            cyc.maxAscentRatio = descentRatio
+            const inStandingBand =
+              descentRatio >= this.config.standingReturnRatioMin &&
+              kneeAngle >= baseline.standingAngleDeg - this.config.standingReturnAngleMarginDeg
+            if (inStandingBand) {
+              cyc.standingDwellFrames = 1
+              cyc.standingDwellStartMs = frame.timestampMs
+              this.phase = SquatPhase.COMPLETION_VALIDATION
+            } else {
+              this.phase = SquatPhase.ASCENDING
+            }
+          }
+        } else {
+          cyc.ascentConfirmFrames = 0
+          cyc.ascentConfirmStartMs = null
         }
+        cyc.prevDescentRatio = descentRatio
         break
       }
 
@@ -721,47 +1003,82 @@ export class SquatStateMachine {
         const cyc = this.activeCycle!
         cyc.confidenceSum += features.confidence
         cyc.sampleCount += 1
-        if (!features.isPosturePlausible) cyc.postureBroken = true
-        if (ankleDrifted) cyc.ankleDrifted = true
+        this.accumulatePostureFaults(cyc, features.isPosturePlausible, ankleDrifted, frame.timestampMs)
+
+        const bottomTarget =
+          features.viewpoint === ViewpointKind.FRONTAL
+            ? this.config.bottomRatioFrontal
+            : this.config.bottomRatioDiagonalSide
+        if (descentRatio <= bottomTarget + 0.08) {
+          this.updateDeepestMetrics(cyc, kneeAngle, descentRatio, frame.timestampMs)
+          if (
+            cyc.hadBottomValidated &&
+            (descentRatio <= this.config.belowParallelRatioMax ||
+              kneeAngle < this.config.belowParallelAngleMax)
+          ) {
+            cyc.isBelowParallel = true
+          }
+        }
 
         if (kneeAngle > cyc.maxAscentAngleDeg) cyc.maxAscentAngleDeg = kneeAngle
         if (descentRatio > cyc.maxAscentRatio) cyc.maxAscentRatio = descentRatio
 
-        // Catch bottom-bounce / incomplete ascent before standing completion.
-        const reDescended =
+        // Only declare INCOMPLETE_ASCENT after leaving the bottom zone and sustaining re-descent.
+        const leftBottomZone =
+          cyc.maxAscentRatio >= Math.max(0.38, bottomTarget + 0.12) &&
+          cyc.maxAscentAngleDeg >= cyc.minAngleDeg + 25
+        const reversingDown =
+          leftBottomZone &&
           descentRatio < this.config.incompleteAscentRatioCeiling &&
           kneeAngle <= cyc.maxAscentAngleDeg - this.config.incompleteAscentAngleDropDeg &&
-          descentRatio <= cyc.maxAscentRatio - this.config.incompleteAscentRatioDrop
+          descentRatio <= cyc.maxAscentRatio - this.config.incompleteAscentRatioDrop &&
+          descentRatio <= cyc.prevDescentRatio + 0.005
 
-        if (reDescended) {
-          const tier = cyc.hadBottomValidated
-            ? cyc.isBelowParallel
-              ? DepthTier.BELOW_PARALLEL
-              : DepthTier.PARALLEL
-            : cyc.minDescentRatio <= this.config.halfRepRatioMax
-              ? DepthTier.HALF
-              : DepthTier.QUARTER
-          emittedEvent = this.recordEvent(
-            RepOutcome.REJECTED_REP,
-            RepReasonCode.INCOMPLETE_ASCENT,
-            tier,
-            frame.timestampMs - cyc.startMs,
-            cyc.minAngleDeg,
-            cyc.minDescentRatio,
-            kneeAngle,
-            cyc.confidenceSum / cyc.sampleCount,
-            cyc.viewpoint,
-            frame.timestampMs,
-          )
-          this.activeCycle = this.startNewCycle(
-            frame.timestampMs,
-            kneeAngle,
-            descentRatio,
-            features.confidence,
-            features.viewpoint,
-          )
-          this.phase = SquatPhase.DESCENDING
-          break
+        if (reversingDown) {
+          if (cyc.reDescentDwellFrames === 0) {
+            cyc.reDescentStartMs = frame.timestampMs
+          }
+          cyc.reDescentDwellFrames += 1
+          if (
+            cyc.reDescentDwellFrames >= 2 &&
+            frame.timestampMs - (cyc.reDescentStartMs ?? frame.timestampMs) >= 30
+          ) {
+            const tier = cyc.hadBottomValidated
+              ? cyc.isBelowParallel
+                ? DepthTier.BELOW_PARALLEL
+                : DepthTier.PARALLEL
+              : cyc.minDescentRatio <= this.config.halfRepRatioMax
+                ? DepthTier.HALF
+                : DepthTier.QUARTER
+            emittedEvent = this.recordEvent(
+              RepOutcome.REJECTED_REP,
+              RepReasonCode.INCOMPLETE_ASCENT,
+              tier,
+              frame.timestampMs - cyc.startMs,
+              cyc.minAngleDeg,
+              cyc.minDescentRatio,
+              kneeAngle,
+              cyc.confidenceSum / cyc.sampleCount,
+              cyc.viewpoint,
+              frame.timestampMs,
+              {
+                startMs: cyc.startMs,
+                bottomValidatedMs: cyc.bottomValidatedMs,
+                maxDepthMs: cyc.maxDepthMs,
+                ascentStartMs: cyc.ascentStartMs,
+                faultMs: frame.timestampMs,
+              },
+            )
+            this.activeCycle = null
+            this.phase = SquatPhase.READY_STANDING
+            this.awaitingStandingReArm = true
+            this.reArmStandingDwell = 0
+            this.reArmStartMs = null
+            break
+          }
+        } else {
+          cyc.reDescentDwellFrames = 0
+          cyc.reDescentStartMs = null
         }
 
         const inStandingBand =
@@ -770,8 +1087,10 @@ export class SquatStateMachine {
 
         if (inStandingBand) {
           cyc.standingDwellFrames = 1
+          cyc.standingDwellStartMs = frame.timestampMs
           this.phase = SquatPhase.COMPLETION_VALIDATION
         }
+        cyc.prevDescentRatio = descentRatio
         break
       }
 
@@ -786,16 +1105,22 @@ export class SquatStateMachine {
 
         if (!inStandingBand) {
           cyc.standingDwellFrames = 0
+          cyc.standingDwellStartMs = null
+          cyc.prevDescentRatio = descentRatio
           this.phase = SquatPhase.ASCENDING
           break
         }
 
         cyc.standingDwellFrames += 1
-        if (cyc.standingDwellFrames >= this.config.standingDwellFrames) {
+        cyc.prevDescentRatio = descentRatio
+        if (
+          cyc.standingDwellFrames >= this.config.standingDwellFrames &&
+          frame.timestampMs - (cyc.standingDwellStartMs ?? frame.timestampMs) >= 30
+        ) {
           const durationMs = frame.timestampMs - cyc.startMs
           const meanConf = cyc.confidenceSum / cyc.sampleCount
 
-          if (cyc.postureBroken || cyc.ankleDrifted) {
+          if (cyc.postureBrokenFrames >= 2 || cyc.ankleDriftFrames >= 2) {
             emittedEvent = this.recordEvent(
               RepOutcome.REJECTED_REP,
               RepReasonCode.POSTURE_COLLAPSE,
@@ -807,13 +1132,40 @@ export class SquatStateMachine {
               meanConf,
               cyc.viewpoint,
               frame.timestampMs,
+              {
+                startMs: cyc.startMs,
+                bottomValidatedMs: cyc.bottomValidatedMs,
+                maxDepthMs: cyc.maxDepthMs,
+                ascentStartMs: cyc.ascentStartMs,
+                faultMs: cyc.firstFaultMs ?? frame.timestampMs,
+              },
+            )
+          } else if (durationMs < 250 || cyc.sampleCount < 5 || durationMs > 25_000) {
+            emittedEvent = this.recordEvent(
+              RepOutcome.UNSCORED_TRACKING_LOSS,
+              RepReasonCode.TRACKING_LOSS_ABORT,
+              DepthTier.NONE,
+              durationMs,
+              cyc.minAngleDeg,
+              cyc.minDescentRatio,
+              kneeAngle,
+              meanConf,
+              cyc.viewpoint,
+              frame.timestampMs,
+              {
+                startMs: cyc.startMs,
+                bottomValidatedMs: cyc.bottomValidatedMs,
+                maxDepthMs: cyc.maxDepthMs,
+                ascentStartMs: cyc.ascentStartMs,
+                faultMs: frame.timestampMs,
+              },
             )
           } else if (cyc.hadBottomValidated) {
-            if (durationMs < this.config.minRepDurationMs) {
+            if (frame.timestampMs - this.lastAcceptedAtMs < this.config.interRepCooldownMs) {
               emittedEvent = this.recordEvent(
-                RepOutcome.REJECTED_REP,
-                RepReasonCode.TOO_FAST_OSCILLATION,
-                cyc.isBelowParallel ? DepthTier.BELOW_PARALLEL : DepthTier.PARALLEL,
+                RepOutcome.UNSCORED_TRACKING_LOSS,
+                RepReasonCode.TRACKING_LOSS_ABORT,
+                DepthTier.NONE,
                 durationMs,
                 cyc.minAngleDeg,
                 cyc.minDescentRatio,
@@ -821,11 +1173,21 @@ export class SquatStateMachine {
                 meanConf,
                 cyc.viewpoint,
                 frame.timestampMs,
+                {
+                  startMs: cyc.startMs,
+                  bottomValidatedMs: cyc.bottomValidatedMs,
+                  maxDepthMs: cyc.maxDepthMs,
+                  ascentStartMs: cyc.ascentStartMs,
+                  faultMs: frame.timestampMs,
+                },
               )
-            } else if (
-              durationMs <= this.config.maxRepDurationMs &&
-              frame.timestampMs - this.lastAcceptedAtMs >= this.config.interRepCooldownMs
-            ) {
+            } else {
+              const tempoNote: TempoCoachingNote =
+                durationMs < this.config.minRepDurationMs
+                  ? 'FAST_TEMPO'
+                  : durationMs > this.config.maxRepDurationMs
+                    ? 'SLOW_TEMPO'
+                    : null
               emittedEvent = this.recordEvent(
                 RepOutcome.ACCEPTED_REP,
                 cyc.isBelowParallel
@@ -839,6 +1201,14 @@ export class SquatStateMachine {
                 meanConf,
                 cyc.viewpoint,
                 frame.timestampMs,
+                {
+                  startMs: cyc.startMs,
+                  bottomValidatedMs: cyc.bottomValidatedMs,
+                  maxDepthMs: cyc.maxDepthMs,
+                  ascentStartMs: cyc.ascentStartMs,
+                  faultMs: null,
+                  tempoNote,
+                },
               )
             }
           } else {
@@ -861,6 +1231,13 @@ export class SquatStateMachine {
                 meanConf,
                 cyc.viewpoint,
                 frame.timestampMs,
+                {
+                  startMs: cyc.startMs,
+                  bottomValidatedMs: cyc.bottomValidatedMs,
+                  maxDepthMs: cyc.maxDepthMs,
+                  ascentStartMs: cyc.ascentStartMs,
+                  faultMs: cyc.maxDepthMs,
+                },
               )
             } else if (isQuarter) {
               emittedEvent = this.recordEvent(
@@ -874,6 +1251,13 @@ export class SquatStateMachine {
                 meanConf,
                 cyc.viewpoint,
                 frame.timestampMs,
+                {
+                  startMs: cyc.startMs,
+                  bottomValidatedMs: cyc.bottomValidatedMs,
+                  maxDepthMs: cyc.maxDepthMs,
+                  ascentStartMs: cyc.ascentStartMs,
+                  faultMs: cyc.maxDepthMs,
+                },
               )
             }
             // Tiny micro-shift below quarter threshold returns silently without spam.

@@ -149,3 +149,12 @@ export function formatClock(ms: number): string {
   const s = clamped % 60
   return `${m}:${s.toString().padStart(2, '0')}`
 }
+
+export function formatTimestampMs(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined || !Number.isFinite(ms)) return '—'
+  const clamped = Math.max(0, Math.round(ms))
+  const minutes = Math.floor(clamped / 60_000)
+  const seconds = Math.floor((clamped % 60_000) / 1000)
+  const millis = clamped % 1000
+  return `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}.${millis.toString().padStart(3, '0')}`
+}

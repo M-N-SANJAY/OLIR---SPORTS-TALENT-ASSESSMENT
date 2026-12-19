@@ -75,6 +75,7 @@ export class SquatFeatureExtractor {
   private readonly spanFilter: OneEuroFilter
   private readonly shinFilter: OneEuroFilter
   private lastLeg: 'L' | 'R' | null
+  private lastMode: 'BOTH' | 'L' | 'R' | null
 
   constructor(
     options?: Partial<{
@@ -96,6 +97,7 @@ export class SquatFeatureExtractor {
     this.spanFilter = new OneEuroFilter(minCutoff, beta, dCutoff)
     this.shinFilter = new OneEuroFilter(0.9, 0.01, dCutoff)
     this.lastLeg = null
+    this.lastMode = null
   }
 
   reset(): void {
@@ -103,9 +105,13 @@ export class SquatFeatureExtractor {
     this.spanFilter.reset()
     this.shinFilter.reset()
     this.lastLeg = null
+    this.lastMode = null
   }
 
-  private classifyViewpoint(landmarks: readonly Point3D[]): {
+  private classifyViewpoint(
+    landmarks: readonly Point3D[],
+    aspectRatio: number,
+  ): {
     viewpoint: ViewpointKind
     stanceWidthRatio: number | null
     torsoLength: number | null
@@ -137,7 +143,7 @@ export class SquatFeatureExtractor {
       }
     }
 
-    const hipWidth = Math.abs(lh.x - rh.x)
+    const hipWidth = Math.abs(lh.x - rh.x) * aspectRatio
     const stanceWidthRatio = hipWidth / Math.max(0.08, torsoLength)
 
     if (stanceWidthRatio > 0.36) {
@@ -170,6 +176,7 @@ export class SquatFeatureExtractor {
     landmarks: readonly Point3D[],
     worldLandmarks: readonly Point3D[] | undefined,
     zWeight: number,
+    aspectRatio: number,
   ): LegCandidate | null {
     const sIdx = side === 'L' ? BLAZEPOSE.LEFT_SHOULDER : BLAZEPOSE.RIGHT_SHOULDER
     const hIdx = side === 'L' ? BLAZEPOSE.LEFT_HIP : BLAZEPOSE.RIGHT_HIP
@@ -199,7 +206,7 @@ export class SquatFeatureExtractor {
       shoulderVisibility: shoulderVis,
       angleDeg,
       hipToKneeSpan: lk.y - lh.y,
-      shinLength: Math.hypot(la.x - lk.x, la.y - lk.y),
+      shinLength: Math.hypot((la.x - lk.x) * aspectRatio, la.y - lk.y),
       ankleY: la.y,
       ankleX: la.x,
       shoulderY: ls.y,
@@ -210,10 +217,17 @@ export class SquatFeatureExtractor {
 
   update(frame: PoseFrameInput): SquatFeatures {
     const { landmarks, worldLandmarks, timestampMs } = frame
-    const vp = this.classifyViewpoint(landmarks)
+    const aspectRatio =
+      typeof frame.frameWidth === 'number' &&
+      typeof frame.frameHeight === 'number' &&
+      frame.frameWidth > 0 &&
+      frame.frameHeight > 0
+        ? frame.frameWidth / frame.frameHeight
+        : 1
+    const vp = this.classifyViewpoint(landmarks, aspectRatio)
 
-    const left = this.buildLegCandidate('L', landmarks, worldLandmarks, vp.zWeight)
-    const right = this.buildLegCandidate('R', landmarks, worldLandmarks, vp.zWeight)
+    const left = this.buildLegCandidate('L', landmarks, worldLandmarks, vp.zWeight, aspectRatio)
+    const right = this.buildLegCandidate('R', landmarks, worldLandmarks, vp.zWeight, aspectRatio)
 
     const usableCandidates: LegCandidate[] = []
     if (left && left.confidence >= this.minVisibility) usableCandidates.push(left)
@@ -251,11 +265,23 @@ export class SquatFeatureExtractor {
     let activeLeg: ActiveLeg
     let inBounds: boolean
 
-    if (
-      usableCandidates.length === 2 &&
-      Math.abs(usableCandidates[0].angleDeg - usableCandidates[1].angleDeg) <=
-        this.maxLegDisagreementDeg
-    ) {
+    const twoUsable = usableCandidates.length === 2
+    const disagreement = twoUsable
+      ? Math.abs(usableCandidates[0].angleDeg - usableCandidates[1].angleDeg)
+      : 0
+    const inDeepFlexion = usableCandidates.some(
+      (c) => c.angleDeg < 115 || c.hipToKneeSpan <= 0.35 * Math.max(0.05, c.shinLength),
+    )
+    const keepLockedSingleLeg =
+      twoUsable && (this.lastMode === 'L' || this.lastMode === 'R') && inDeepFlexion
+    const allowBoth =
+      twoUsable &&
+      !keepLockedSingleLeg &&
+      (this.lastMode === 'BOTH'
+        ? disagreement <= (inDeepFlexion ? 48 : 35)
+        : disagreement <= this.maxLegDisagreementDeg)
+
+    if (allowBoth) {
       const l = usableCandidates[0]
       const r = usableCandidates[1]
       const wSum = Math.max(0.01, l.confidence + r.confidence)
@@ -271,22 +297,29 @@ export class SquatFeatureExtractor {
       confidence = (l.confidence + r.confidence) / 2
       activeLeg = ActiveLeg.BOTH
       inBounds = l.inBounds && r.inBounds
+      this.lastMode = 'BOTH'
     } else {
-      let chosen =
-        usableCandidates.length === 1
-          ? usableCandidates[0]
-          : usableCandidates[0].confidence >= usableCandidates[1].confidence
+      let chosen: LegCandidate
+      if (keepLockedSingleLeg) {
+        chosen = usableCandidates.find((c) => c.side === this.lastMode) ?? usableCandidates[0]
+      } else {
+        chosen =
+          usableCandidates.length === 1
             ? usableCandidates[0]
-            : usableCandidates[1]
+            : usableCandidates[0].confidence >= usableCandidates[1].confidence
+              ? usableCandidates[0]
+              : usableCandidates[1]
 
-      if (this.lastLeg !== null && usableCandidates.length === 2) {
-        const previous = usableCandidates.find((c) => c.side === this.lastLeg)
-        if (previous && previous.confidence >= chosen.confidence - this.legSwitchMargin) {
-          chosen = previous
+        if (this.lastLeg !== null && usableCandidates.length === 2) {
+          const previous = usableCandidates.find((c) => c.side === this.lastLeg)
+          if (previous && previous.confidence >= chosen.confidence - this.legSwitchMargin) {
+            chosen = previous
+          }
         }
       }
 
       this.lastLeg = chosen.side
+      this.lastMode = chosen.side
       rawAngle = chosen.angleDeg
       rawSpan = chosen.hipToKneeSpan
       rawShin = chosen.shinLength

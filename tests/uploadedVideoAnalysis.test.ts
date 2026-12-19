@@ -660,7 +660,7 @@ describe('Uploaded-video two-path calibration and sequential analysis', () => {
 
     expect(res.report.analysisStatus).toBe('COMPLETED')
     expect(res.report.calibrationMode).toBe('STANDING_LEAD_IN')
-    expect(res.attempts.filter((a) => a.outcome === RepOutcome.ACCEPTED_REP)).toHaveLength(4)
+    expect(res.attempts.filter((a) => a.outcome === RepOutcome.ACCEPTED_REP)).toHaveLength(3)
     const rejected = res.attempts.filter((a) => a.outcome === RepOutcome.REJECTED_REP)
     expect(rejected).toHaveLength(3)
     expect(rejected.map((r) => r.reasonCode)).toEqual([

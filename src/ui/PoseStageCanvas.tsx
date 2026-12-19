@@ -369,6 +369,8 @@ export function PoseStageCanvas({
           worldLandmarks: detection.allPosesWorldLandmarks[0],
           allPosesLandmarks: detection.allPosesLandmarks,
           frameLuma: detection.frameLuma,
+          frameWidth: v.videoWidth,
+          frameHeight: v.videoHeight,
         }
 
         const step = callbacksRef.current.onPoseFrame(

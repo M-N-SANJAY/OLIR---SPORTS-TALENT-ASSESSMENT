@@ -14,6 +14,8 @@ export interface SyntheticFrameOptions {
   rightVis?: number
   shoulderVis?: number
   frameLuma?: number
+  frameWidth?: number
+  frameHeight?: number
   extraPoses?: readonly (readonly Point3D[])[]
 }
 
@@ -57,8 +59,16 @@ export function buildPoseFrame(opts: SyntheticFrameOptions): PoseFrameInput {
   const shoulderY_sag = hipY_sag - Math.cos(torsoLeanRad) * wTorso
 
   // Image 2D projection scaled to normalized viewport coordinates.
-  const pxScaleX = view === 'frontal' ? 0.15 : view === 'diagonal' ? 0.65 : 1.0
-  const hipHalfWidthImg = (view === 'frontal' ? 0.085 : view === 'diagonal' ? 0.032 : 0.01) * scale
+  const hasFrameDims =
+    typeof opts.frameWidth === 'number' &&
+    typeof opts.frameHeight === 'number' &&
+    opts.frameWidth > 0 &&
+    opts.frameHeight > 0
+  const aspect = hasFrameDims ? opts.frameWidth! / opts.frameHeight! : 1
+  const pxScaleX = (view === 'frontal' ? 0.15 : view === 'diagonal' ? 0.65 : 1.0) / aspect
+  const hipHalfWidthImg = hasFrameDims
+    ? ((view === 'frontal' ? 0.052 : view === 'diagonal' ? 0.034 : 0.01) * scale) / aspect
+    : (view === 'frontal' ? 0.085 : view === 'diagonal' ? 0.032 : 0.01) * scale
   const hipHalfWidthWorld = 0.11
 
   const imgAnkleY = offsetY
@@ -137,6 +147,7 @@ export function buildPoseFrame(opts: SyntheticFrameOptions): PoseFrameInput {
     worldLandmarks,
     allPosesLandmarks: opts.extraPoses ? [landmarks, ...opts.extraPoses] : [landmarks],
     frameLuma: opts.frameLuma ?? 120,
+    ...(hasFrameDims ? { frameWidth: opts.frameWidth, frameHeight: opts.frameHeight } : {}),
   }
 }
 

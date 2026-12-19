@@ -29,7 +29,7 @@ interface UploadedVideoStageProps {
   athleteName: string
   lang: Language
   dict: TranslationDictionary
-  onComplete: (session: StoredWorkoutSession) => void
+  onComplete: (session: StoredWorkoutSession, sourceFile: File) => void
   onCancel: () => void
 }
 
@@ -148,7 +148,7 @@ export function UploadedVideoStage({
         analysis: { report, attempts: [], baseline: null },
         telemetry,
       })
-      callbacksRef.current.onComplete(session)
+      callbacksRef.current.onComplete(session, file)
     }
 
     const run = async () => {
@@ -249,7 +249,7 @@ export function UploadedVideoStage({
         analysis,
         telemetry: extracted.telemetry,
       })
-      callbacksRef.current.onComplete(session)
+      callbacksRef.current.onComplete(session, file)
     }
 
     void run()
