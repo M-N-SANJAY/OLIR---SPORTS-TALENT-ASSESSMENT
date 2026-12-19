@@ -107,6 +107,7 @@ interface ScannedSample {
   isPosturePlausible: boolean
   kneeAngleDeg: number | null
   hipToKneeSpan: number | null
+  worldHipToKneeSpan: number | null
   shinLength: number | null
   ankleY: number | null
   ankleX: number | null
@@ -460,6 +461,7 @@ function evaluateStandingWindow(
 
   const angles: number[] = []
   const spans: number[] = []
+  const worldSpans: number[] = []
   const shins: number[] = []
   const ankleYs: number[] = []
   const ankleXs: number[] = []
@@ -486,6 +488,9 @@ function evaluateStandingWindow(
 
     angles.push(a)
     spans.push(sp)
+    if (s.worldHipToKneeSpan !== null && s.worldHipToKneeSpan >= 0.15) {
+      worldSpans.push(s.worldHipToKneeSpan)
+    }
     shins.push(sh)
     ankleYs.push(ay)
     ankleXs.push(ax)
@@ -516,6 +521,11 @@ function evaluateStandingWindow(
     (ankleYSpread + ankleXSpread) /
       Math.max(0.01, criteria.maxAnkleDrift + criteria.maxAnkleXDrift)
 
+  const standingWorldSpan =
+    worldSpans.length >= Math.min(5, end - start + 1)
+      ? Math.max(0.15, median(worldSpans))
+      : undefined
+
   return {
     baseline: {
       standingAngleDeg: median(angles),
@@ -523,6 +533,9 @@ function evaluateStandingWindow(
       standingShinLength: Math.max(0.05, median(shins)),
       standingAnkleY: median(ankleYs),
       calibratedAtMs: samples[end].timestampMs,
+      ...(standingWorldSpan !== undefined
+        ? { standingWorldHipToKneeSpan: standingWorldSpan }
+        : {}),
     },
     standingAnkleX: median(ankleXs),
     instabilityScore,
@@ -535,9 +548,16 @@ function buildBaselineFromSamples(
 ): RecoveredBaselineResult {
   const angles = selected.map((s) => s.kneeAngleDeg!)
   const spans = selected.map((s) => s.hipToKneeSpan!)
+  const worldSpans = selected
+    .map((s) => s.worldHipToKneeSpan)
+    .filter((v): v is number => v !== null && v >= 0.15)
   const shins = selected.map((s) => s.shinLength!)
   const ankleYs = selected.map((s) => s.ankleY!)
   const ankleXs = selected.map((s) => s.ankleX!)
+  const standingWorldSpan =
+    worldSpans.length >= Math.min(5, selected.length)
+      ? Math.max(0.15, median(worldSpans))
+      : undefined
   return {
     baseline: {
       standingAngleDeg: median(angles),
@@ -545,6 +565,9 @@ function buildBaselineFromSamples(
       standingShinLength: Math.max(0.05, median(shins)),
       standingAnkleY: median(ankleYs),
       calibratedAtMs,
+      ...(standingWorldSpan !== undefined
+        ? { standingWorldHipToKneeSpan: standingWorldSpan }
+        : {}),
     },
     standingAnkleX: median(ankleXs),
   }
@@ -1385,6 +1408,7 @@ export function analyzeUploadedPoseSequence(
       isPosturePlausible: features.isPosturePlausible,
       kneeAngleDeg: features.kneeAngleDeg,
       hipToKneeSpan: features.hipToKneeSpan,
+      worldHipToKneeSpan: features.worldHipToKneeSpan,
       shinLength: features.shinLength,
       ankleY: features.ankleY,
       ankleX: features.ankleX,

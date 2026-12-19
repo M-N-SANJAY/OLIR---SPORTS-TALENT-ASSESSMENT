@@ -1060,6 +1060,90 @@ html[lang='ta'] .valid-counter-label {
   border-color: rgba(255, 176, 32, 0.5);
 }
 
+.evidence-frame-card.unscored {
+  border-color: rgba(77, 201, 255, 0.5);
+}
+
+.evidence-frame-note {
+  font-size: 11px;
+  color: var(--ink-muted);
+  line-height: 1.35;
+}
+
+.timeline-chart-wrap {
+  position: relative;
+  overflow: visible;
+}
+
+.timeline-compact-preview {
+  position: absolute;
+  z-index: 20;
+  padding: 10px;
+  border-radius: var(--radius-md);
+  background: rgba(13, 16, 20, 0.96);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.52);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.timeline-compact-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.timeline-compact-dismiss {
+  min-width: 44px;
+  min-height: 44px;
+  margin: -8px -8px -8px 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 20px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-sm);
+}
+
+.timeline-compact-dismiss:hover {
+  color: var(--ink-primary);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.timeline-compact-body {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.timeline-compact-thumb {
+  width: 68px;
+  max-height: 68px;
+  height: auto;
+  border-radius: 6px;
+  background: #0a0c10;
+  border: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+
+.timeline-compact-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.timeline-compact-foot {
+  font-size: 10.5px;
+  color: var(--ink-muted);
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 4px;
+}
+
 .evidence-frame-card figcaption {
   display: flex;
   align-items: center;

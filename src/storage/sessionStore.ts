@@ -88,6 +88,12 @@ function cloneAttempts(
             availability: normalizeStoredAvailability
               ? EvidenceAvailability.TIMESTAMPS_ONLY
               : a.evidence.availability,
+            ...(a.evidence.maxDepthPose
+              ? { maxDepthPose: a.evidence.maxDepthPose.map((j) => ({ ...j })) }
+              : {}),
+            ...(a.evidence.faultPose
+              ? { faultPose: a.evidence.faultPose.map((j) => ({ ...j })) }
+              : {}),
           },
         }
       : {}),

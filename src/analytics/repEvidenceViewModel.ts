@@ -1,6 +1,10 @@
 import {
+  DepthQuality,
   EvidenceAvailability,
+  EvidenceSelectionReason,
+  type CompactPoseJoint,
   type RepAttemptRecord,
+  type UnscoredEvidenceReason,
 } from '../exercises/types'
 
 export interface ResolvedRepEvidenceView {
@@ -17,16 +21,29 @@ export interface ResolvedRepEvidenceView {
   durationMs: number
   landmarkConfidence: number
   availability: EvidenceAvailability
+  depthQuality: DepthQuality
+  effectiveMinDescentRatio: number
+  targetDepthRatio: number
+  maxDepthSelectionReason: EvidenceSelectionReason | null
+  faultSelectionReason: EvidenceSelectionReason | null
+  unscoredReason: UnscoredEvidenceReason | null
+  trackingLossEndTimestampMs: number | null
+  maxDepthFrameConfidence: number | null
+  faultFrameConfidence: number | null
+  maxDepthPose: readonly CompactPoseJoint[]
+  faultPose: readonly CompactPoseJoint[] | null
+  calibratedSpan: number | null
 }
 
 /**
  * Resolves a unified, backward-compatible view model for both modern attempts
- * carrying structured evidence and legacy IndexedDB records saved prior to Phase B.
+ * carrying structured evidence and legacy IndexedDB records saved prior to Phase B/C.
  */
 export function resolveAttemptEvidenceView(
   attempt: RepAttemptRecord,
   hasSourceVideo: boolean,
 ): ResolvedRepEvidenceView {
+  const defaultTargetRatio = attempt.viewpoint === 'frontal' ? 0.25 : 0.28
   const ev = attempt.evidence
   if (!ev) {
     const startMs = Math.max(0, Math.round(attempt.timestampMs - attempt.durationMs))
@@ -44,6 +61,18 @@ export function resolveAttemptEvidenceView(
       durationMs: attempt.durationMs,
       landmarkConfidence: attempt.meanConfidence,
       availability: EvidenceAvailability.TIMESTAMPS_ONLY,
+      depthQuality: attempt.depthQuality ?? DepthQuality.NOT_APPLICABLE,
+      effectiveMinDescentRatio: attempt.minDescentRatio,
+      targetDepthRatio: defaultTargetRatio,
+      maxDepthSelectionReason: null,
+      faultSelectionReason: null,
+      unscoredReason: null,
+      trackingLossEndTimestampMs: null,
+      maxDepthFrameConfidence: null,
+      faultFrameConfidence: null,
+      maxDepthPose: [],
+      faultPose: null,
+      calibratedSpan: null,
     }
   }
 
@@ -63,6 +92,73 @@ export function resolveAttemptEvidenceView(
     availability: hasSourceVideo
       ? EvidenceAvailability.VIDEO_SEEKABLE
       : EvidenceAvailability.TIMESTAMPS_ONLY,
+    depthQuality: ev.depthQuality ?? attempt.depthQuality ?? DepthQuality.NOT_APPLICABLE,
+    effectiveMinDescentRatio: ev.effectiveMinDescentRatio ?? ev.minDescentRatio,
+    targetDepthRatio: ev.targetDepthRatio ?? defaultTargetRatio,
+    maxDepthSelectionReason:
+      ev.maxDepthSelectionReason ?? EvidenceSelectionReason.TRUE_PHYSICAL_DEEPEST,
+    faultSelectionReason: ev.faultSelectionReason ?? null,
+    unscoredReason: ev.unscoredReason ?? null,
+    trackingLossEndTimestampMs: ev.trackingLossEndTimestampMs ?? null,
+    maxDepthFrameConfidence: ev.maxDepthFrameConfidence ?? ev.landmarkConfidence,
+    faultFrameConfidence: ev.faultFrameConfidence ?? null,
+    maxDepthPose: ev.maxDepthPose ?? [],
+    faultPose: ev.faultPose ?? null,
+    calibratedSpan: ev.calibratedSpan ?? null,
+  }
+}
+
+export interface CompactPreviewPositionInput {
+  nodeX: number
+  nodeY: number
+  svgWidth: number
+  svgHeight: number
+  containerWidth: number
+  previewWidth: number
+  previewHeight: number
+  edgePadding?: number
+  gapPx?: number
+}
+
+export interface CompactPreviewPosition {
+  leftPx: number
+  topPx: number
+  placement: 'above' | 'below'
+}
+
+/**
+ * Computes a viewport- and container-clamped floating preview coordinate near a
+ * hovered (laptop) or tapped (mobile) timeline SVG node without clipping edges.
+ */
+export function computeCompactPreviewPosition(
+  params: CompactPreviewPositionInput,
+): CompactPreviewPosition {
+  const pad = params.edgePadding ?? 8
+  const gap = params.gapPx ?? 14
+  const safeSvgW = Math.max(1, params.svgWidth)
+  const safeSvgH = Math.max(1, params.svgHeight)
+  const safeContainerW = Math.max(params.previewWidth + pad * 2, params.containerWidth)
+  const renderedH = safeContainerW * (safeSvgH / safeSvgW)
+
+  const nodePxX = (params.nodeX / safeSvgW) * safeContainerW
+  const nodePxY = (params.nodeY / safeSvgH) * renderedH
+
+  const maxLeft = Math.max(pad, safeContainerW - params.previewWidth - pad)
+  const rawLeft = nodePxX - params.previewWidth / 2
+  const leftPx = Math.round(Math.min(maxLeft, Math.max(pad, rawLeft)))
+
+  const spaceAbove = nodePxY - gap
+  if (spaceAbove >= params.previewHeight + pad) {
+    return {
+      leftPx,
+      topPx: Math.round(nodePxY - gap - params.previewHeight),
+      placement: 'above',
+    }
+  }
+  return {
+    leftPx,
+    topPx: Math.round(nodePxY + gap),
+    placement: 'below',
   }
 }
 

@@ -3,7 +3,15 @@ import type {
   VideoCalibrationMode,
   VideoFailureReason,
 } from '../analytics/sessionMetrics'
-import type { ReadinessGateId, RepReasonCode, SquatPhase, VerificationStatus } from '../exercises/types'
+import type {
+  DepthQuality,
+  EvidenceSelectionReason,
+  ReadinessGateId,
+  RepReasonCode,
+  SquatPhase,
+  UnscoredEvidenceReason,
+  VerificationStatus,
+} from '../exercises/types'
 
 export type Language = 'en' | 'ta'
 
@@ -123,8 +131,19 @@ export interface TranslationDictionary {
   repCompletionTsLabel: string
   repFaultTsLabel: string
   repDepthRatioLabel: string
+  repQualityLabel: string
   repFastTempoNote: string
   repSlowTempoNote: string
+  borderlinePassNote: string
+  borderlineShallowNote: string
+  depthQualities: Record<DepthQuality, string>
+  evidenceOverlayToggle: string
+  evidenceTargetLabel: string
+  evidenceMeasuredLabel: string
+  evidenceSelectionReasons: Record<EvidenceSelectionReason, string>
+  unscoredReasons: Record<UnscoredEvidenceReason, string>
+  timelinePreviewPinnedHint: string
+  timelinePreviewDismissAria: string
   evidenceMaxDepthFrameTitle: string
   evidenceFaultFrameTitle: string
   evidenceVideoPreviewTitle: string

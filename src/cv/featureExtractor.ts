@@ -14,6 +14,7 @@ interface LegCandidate {
   shoulderVisibility: number
   angleDeg: number
   hipToKneeSpan: number
+  worldHipToKneeSpan: number | null
   shinLength: number
   ankleY: number
   ankleX: number
@@ -73,6 +74,7 @@ export class SquatFeatureExtractor {
   private readonly legSwitchMargin: number
   private readonly angleFilter: OneEuroFilter
   private readonly spanFilter: OneEuroFilter
+  private readonly worldSpanFilter: OneEuroFilter
   private readonly shinFilter: OneEuroFilter
   private lastLeg: 'L' | 'R' | null
   private lastMode: 'BOTH' | 'L' | 'R' | null
@@ -94,8 +96,9 @@ export class SquatFeatureExtractor {
     const beta = options?.beta ?? 0.035
     const dCutoff = options?.dCutoff ?? 1.0
     this.angleFilter = new OneEuroFilter(minCutoff, beta, dCutoff)
-    this.spanFilter = new OneEuroFilter(minCutoff, beta, dCutoff)
-    this.shinFilter = new OneEuroFilter(0.9, 0.01, dCutoff)
+    this.spanFilter = new OneEuroFilter(1.4, 24.0, dCutoff)
+    this.worldSpanFilter = new OneEuroFilter(1.4, 6.0, dCutoff)
+    this.shinFilter = new OneEuroFilter(0.9, 0.5, dCutoff)
     this.lastLeg = null
     this.lastMode = null
   }
@@ -103,6 +106,7 @@ export class SquatFeatureExtractor {
   reset(): void {
     this.angleFilter.reset()
     this.spanFilter.reset()
+    this.worldSpanFilter.reset()
     this.shinFilter.reset()
     this.lastLeg = null
     this.lastMode = null
@@ -200,12 +204,18 @@ export class SquatFeatureExtractor {
     const angleDeg = computeKneeAngleDeg(source[hIdx], source[kIdx], source[aIdx], zWeight)
     if (angleDeg === null) return null
 
+    const worldHipToKneeSpan =
+      worldLandmarks && worldLandmarks[hIdx] && worldLandmarks[kIdx]
+        ? worldLandmarks[kIdx].y - worldLandmarks[hIdx].y
+        : null
+
     return {
       side,
       confidence: legConf,
       shoulderVisibility: shoulderVis,
       angleDeg,
       hipToKneeSpan: lk.y - lh.y,
+      worldHipToKneeSpan,
       shinLength: Math.hypot((la.x - lk.x) * aspectRatio, la.y - lk.y),
       ankleY: la.y,
       ankleX: la.x,
@@ -243,7 +253,10 @@ export class SquatFeatureExtractor {
         confidence: fallbackConf,
         rawKneeAngleDeg: null,
         kneeAngleDeg: null,
+        rawHipToKneeSpan: null,
         hipToKneeSpan: null,
+        rawWorldHipToKneeSpan: null,
+        worldHipToKneeSpan: null,
         shinLength: null,
         ankleY: null,
         ankleX: null,
@@ -256,6 +269,7 @@ export class SquatFeatureExtractor {
 
     let rawAngle: number
     let rawSpan: number
+    let rawWorldSpan: number | null
     let rawShin: number
     let ankleY: number
     let ankleX: number
@@ -289,6 +303,11 @@ export class SquatFeatureExtractor {
       const wr = r.confidence / wSum
       rawAngle = l.angleDeg * wl + r.angleDeg * wr
       rawSpan = l.hipToKneeSpan * wl + r.hipToKneeSpan * wr
+      if (l.worldHipToKneeSpan !== null && r.worldHipToKneeSpan !== null) {
+        rawWorldSpan = l.worldHipToKneeSpan * wl + r.worldHipToKneeSpan * wr
+      } else {
+        rawWorldSpan = l.worldHipToKneeSpan ?? r.worldHipToKneeSpan
+      }
       rawShin = l.shinLength * wl + r.shinLength * wr
       ankleY = l.ankleY * wl + r.ankleY * wr
       ankleX = l.ankleX * wl + r.ankleX * wr
@@ -322,6 +341,7 @@ export class SquatFeatureExtractor {
       this.lastMode = chosen.side
       rawAngle = chosen.angleDeg
       rawSpan = chosen.hipToKneeSpan
+      rawWorldSpan = chosen.worldHipToKneeSpan
       rawShin = chosen.shinLength
       ankleY = chosen.ankleY
       ankleX = chosen.ankleX
@@ -334,6 +354,8 @@ export class SquatFeatureExtractor {
 
     const kneeAngleDeg = this.angleFilter.filter(rawAngle, timestampMs)
     const hipToKneeSpan = this.spanFilter.filter(rawSpan, timestampMs)
+    const worldHipToKneeSpan =
+      rawWorldSpan !== null ? this.worldSpanFilter.filter(rawWorldSpan, timestampMs) : null
     const shinLength = this.shinFilter.filter(rawShin, timestampMs)
     const isPosturePlausible = shoulderY < hipY + 0.04
 
@@ -344,7 +366,10 @@ export class SquatFeatureExtractor {
       confidence,
       rawKneeAngleDeg: rawAngle,
       kneeAngleDeg,
+      rawHipToKneeSpan: rawSpan,
       hipToKneeSpan,
+      rawWorldHipToKneeSpan: rawWorldSpan,
+      worldHipToKneeSpan,
       shinLength,
       ankleY,
       ankleX,

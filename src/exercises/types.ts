@@ -70,7 +70,10 @@ export interface SquatFeatures {
   confidence: number
   rawKneeAngleDeg: number | null
   kneeAngleDeg: number | null
+  rawHipToKneeSpan: number | null
   hipToKneeSpan: number | null
+  rawWorldHipToKneeSpan: number | null
+  worldHipToKneeSpan: number | null
   shinLength: number | null
   ankleY: number | null
   ankleX: number | null
@@ -120,12 +123,47 @@ export const DepthTier = {
 } as const
 export type DepthTier = (typeof DepthTier)[keyof typeof DepthTier]
 
+export const DepthQuality = {
+  CLEAR_PASS: 'CLEAR_PASS',
+  BORDERLINE_PARALLEL: 'BORDERLINE_PARALLEL',
+  BORDERLINE_SHALLOW: 'BORDERLINE_SHALLOW',
+  CLEAR_SHALLOW: 'CLEAR_SHALLOW',
+  NOT_APPLICABLE: 'NOT_APPLICABLE',
+} as const
+export type DepthQuality = (typeof DepthQuality)[keyof typeof DepthQuality]
+
+export const EvidenceSelectionReason = {
+  TRUE_PHYSICAL_DEEPEST: 'TRUE_PHYSICAL_DEEPEST',
+  DEPTH_ABOVE_PARALLEL_BOUNDARY: 'DEPTH_ABOVE_PARALLEL_BOUNDARY',
+  ASCENT_REVERSAL_PEAK: 'ASCENT_REVERSAL_PEAK',
+  POSTURE_OR_FOOT_DRIFT_ONSET: 'POSTURE_OR_FOOT_DRIFT_ONSET',
+  TRACKING_LOSS_ONSET: 'TRACKING_LOSS_ONSET',
+  INSUFFICIENT_TEMPORAL_EVIDENCE: 'INSUFFICIENT_TEMPORAL_EVIDENCE',
+} as const
+export type EvidenceSelectionReason =
+  (typeof EvidenceSelectionReason)[keyof typeof EvidenceSelectionReason]
+
+export type UnscoredEvidenceReason =
+  | 'LOW_CONFIDENCE'
+  | 'OUT_OF_FRAME'
+  | 'SECOND_PERSON'
+  | 'LOW_LIGHT'
+  | 'INSUFFICIENT_TEMPORAL_EVIDENCE'
+
+export interface CompactPoseJoint {
+  idx: number
+  x: number
+  y: number
+  vis: number
+}
+
 export interface StandingBaseline {
   standingAngleDeg: number
   standingHipToKneeSpan: number
   standingShinLength: number
   standingAnkleY: number
   calibratedAtMs: number
+  standingWorldHipToKneeSpan?: number
 }
 
 export const EvidenceAvailability = {
@@ -152,6 +190,18 @@ export interface RepAttemptEvidence {
   outcome: RepOutcome
   reasonCode: RepReasonCode
   availability: EvidenceAvailability
+  depthQuality?: DepthQuality
+  effectiveMinDescentRatio?: number
+  targetDepthRatio?: number
+  maxDepthSelectionReason?: EvidenceSelectionReason
+  faultSelectionReason?: EvidenceSelectionReason | null
+  unscoredReason?: UnscoredEvidenceReason | null
+  trackingLossEndTimestampMs?: number | null
+  maxDepthFrameConfidence?: number
+  faultFrameConfidence?: number | null
+  maxDepthPose?: readonly CompactPoseJoint[]
+  faultPose?: readonly CompactPoseJoint[] | null
+  calibratedSpan?: number
 }
 
 export interface RepAttemptRecord {
@@ -167,6 +217,7 @@ export interface RepAttemptRecord {
   viewpoint: ViewpointKind
   timestampMs: number
   tempoNote?: TempoCoachingNote
+  depthQuality?: DepthQuality
   evidence?: RepAttemptEvidence
 }
 

@@ -1,7 +1,11 @@
-import { useRef, useState } from 'react'
-import { resolveAttemptEvidenceView } from '../analytics/repEvidenceViewModel'
+import { useEffect, useRef, useState } from 'react'
+import {
+  computeCompactPreviewPosition,
+  createEphemeralVideoPreviewController,
+  resolveAttemptEvidenceView,
+} from '../analytics/repEvidenceViewModel'
 import { formatSeconds, formatTimestampMs } from '../analytics/sessionMetrics'
-import { RepOutcome, type RepAttemptRecord } from '../exercises/types'
+import { DepthQuality, RepOutcome, type RepAttemptRecord } from '../exercises/types'
 import type { TranslationDictionary } from '../i18n/types'
 import { RepEvidencePreview } from './RepEvidencePreview'
 
@@ -11,16 +15,162 @@ interface RepTimelineSvgProps {
   sourceVideoFile?: File | null
 }
 
+function outcomeColor(outcome: RepOutcome): string {
+  return outcome === RepOutcome.ACCEPTED_REP
+    ? '#c8ff2e'
+    : outcome === RepOutcome.REJECTED_REP
+      ? '#ffb020'
+      : '#4dc9ff'
+}
+
+function waitCompactVideoEvent(
+  video: HTMLVideoElement,
+  eventName: 'loadeddata' | 'seeked',
+  timeoutMs: number,
+  isActive: () => boolean,
+): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (!isActive()) {
+      resolve(false)
+      return
+    }
+    const cleanup = () => {
+      window.clearTimeout(timer)
+      video.removeEventListener(eventName, onOk)
+      video.removeEventListener('error', onErr)
+    }
+    const onOk = () => {
+      cleanup()
+      resolve(isActive())
+    }
+    const onErr = () => {
+      cleanup()
+      resolve(false)
+    }
+    const timer = window.setTimeout(() => {
+      cleanup()
+      resolve(false)
+    }, timeoutMs)
+
+    video.addEventListener(eventName, onOk, { once: true })
+    video.addEventListener('error', onErr, { once: true })
+  })
+}
+
 /**
  * Monkeytype-inspired original SVG per-repetition timeline.
- * Plots repetition sequence (X) vs duration in seconds (Y), connecting valid reps
- * with an Electric Lime curve and plotting rejected/unscored events distinctly.
+ * Supports laptop hover preview (without unpinning clicked selection),
+ * click/tap pinning, keyboard roving navigation, and viewport-clamped
+ * compact evidence previews for laptop and Android viewports.
  */
 export function RepTimelineSvg({ attempts, dict, sourceVideoFile = null }: RepTimelineSvgProps) {
-  const [selectedSeq, setSelectedSeq] = useState<number | null>(
+  const [pinnedSeq, setPinnedSeq] = useState<number | null>(
     attempts.length > 0 ? attempts[0].seq : null,
   )
+  const [hoverSeq, setHoverSeq] = useState<number | null>(null)
+  const [compactOpenSeq, setCompactOpenSeq] = useState<number | null>(null)
+  const [containerWidth, setContainerWidth] = useState<number>(640)
+
+  const chartWrapRef = useRef<HTMLDivElement | null>(null)
   const nodeRefs = useRef<Map<number, SVGGElement>>(new Map())
+  const miniVideoRef = useRef<HTMLVideoElement | null>(null)
+  const miniCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const miniCtrlRef = useRef<ReturnType<typeof createEphemeralVideoPreviewController> | null>(null)
+
+  useEffect(() => {
+    const el = chartWrapRef.current
+    if (!el) return
+    const updateWidth = () => {
+      const next = el.clientWidth
+      if (next > 0) setContainerWidth(next)
+    }
+    updateWidth()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(updateWidth)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
+  // Manage ephemeral object URL for optional mini frame preview inside compact card.
+  useEffect(() => {
+    const videoEl = miniVideoRef.current
+    const canvasEl = miniCanvasRef.current
+    if (!sourceVideoFile) return
+    const ctrl = createEphemeralVideoPreviewController()
+    miniCtrlRef.current = ctrl
+    const url = ctrl.attachFile(sourceVideoFile)
+    if (url && videoEl) {
+      videoEl.src = url
+      videoEl.load()
+    }
+    return () => {
+      if (videoEl) {
+        videoEl.pause()
+        videoEl.removeAttribute('src')
+        videoEl.load()
+      }
+      ctrl.dispose()
+      miniCtrlRef.current = null
+      if (canvasEl) {
+        const ctx = canvasEl.getContext('2d')
+        if (ctx) ctx.clearRect(0, 0, canvasEl.width, canvasEl.height)
+      }
+    }
+  }, [sourceVideoFile])
+
+  const activeCompactSeq = hoverSeq ?? compactOpenSeq
+  const compactAttempt =
+    activeCompactSeq !== null ? (attempts.find((a) => a.seq === activeCompactSeq) ?? null) : null
+  const compactEvidence = compactAttempt
+    ? resolveAttemptEvidenceView(compactAttempt, Boolean(sourceVideoFile))
+    : null
+  const compactSeekMs =
+    compactEvidence !== null
+      ? compactAttempt?.outcome === RepOutcome.REJECTED_REP &&
+        compactEvidence.faultTimestampMs !== null
+        ? compactEvidence.faultTimestampMs
+        : (compactEvidence.maxDepthTimestampMs ?? compactEvidence.completionTimestampMs)
+      : null
+
+  useEffect(() => {
+    const ctrl = miniCtrlRef.current
+    const video = miniVideoRef.current
+    const canvas = miniCanvasRef.current
+    if (!sourceVideoFile || !ctrl || !video || !canvas || compactSeekMs === null) return
+
+    let active = true
+    const token = ctrl.nextSeekToken()
+    const isValid = () => active && ctrl.isCurrentSeek(token)
+
+    const ctx = canvas.getContext('2d')
+    if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height)
+
+    const paint = async () => {
+      if (video.readyState < 2) {
+        const ok = await waitCompactVideoEvent(video, 'loadeddata', 3000, isValid)
+        if (!ok) return
+      }
+      const clamped = ctrl.clampSeekSeconds(compactSeekMs, video.duration || compactSeekMs / 1000 + 1)
+      if (Math.abs(video.currentTime - clamped) >= 0.005) {
+        const sp = waitCompactVideoEvent(video, 'seeked', 3000, isValid)
+        video.currentTime = clamped
+        const ok = await sp
+        if (!ok) return
+      }
+      if (!isValid() || video.videoWidth <= 0 || video.videoHeight <= 0) return
+      const targetW = 120
+      const targetH = Math.max(1, Math.min(90, Math.round((video.videoHeight / video.videoWidth) * targetW)))
+      canvas.width = targetW
+      canvas.height = targetH
+      const c2 = canvas.getContext('2d')
+      if (c2) c2.drawImage(video, 0, 0, targetW, targetH)
+    }
+
+    void paint()
+    return () => {
+      active = false
+    }
+  }, [sourceVideoFile, compactSeekMs])
 
   if (attempts.length === 0) {
     return (
@@ -59,16 +209,35 @@ export function RepTimelineSvg({ attempts, dict, sourceVideoFile = null }: RepTi
     .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`)
     .join(' ')
 
-  const selected = attempts.find((a) => a.seq === selectedSeq) ?? attempts[0]
-  const evidenceView = resolveAttemptEvidenceView(selected, Boolean(sourceVideoFile))
+  const pinned = attempts.find((a) => a.seq === pinnedSeq) ?? attempts[0]
+  const evidenceView = resolveAttemptEvidenceView(pinned, Boolean(sourceVideoFile))
   const yTicks = [0, maxDurSec / 2, maxDurSec]
 
   const selectAndFocusIndex = (nextIdx: number) => {
     const clamped = Math.max(0, Math.min(attempts.length - 1, nextIdx))
     const nextAttempt = attempts[clamped]
-    setSelectedSeq(nextAttempt.seq)
+    setPinnedSeq(nextAttempt.seq)
+    setCompactOpenSeq(nextAttempt.seq)
     nodeRefs.current.get(nextAttempt.seq)?.focus()
   }
+
+  const compactIdx = compactAttempt
+    ? attempts.findIndex((a) => a.seq === compactAttempt.seq)
+    : -1
+  const previewWidth = Math.min(272, Math.max(220, containerWidth - 16))
+  const previewHeight = sourceVideoFile && compactEvidence && !compactEvidence.isLegacy ? 142 : 112
+  const compactPos =
+    compactIdx >= 0 && compactAttempt
+      ? computeCompactPreviewPosition({
+          nodeX: xOf(compactIdx),
+          nodeY: yOf(compactAttempt.durationMs / 1000),
+          svgWidth: width,
+          svgHeight: height,
+          containerWidth,
+          previewWidth,
+          previewHeight,
+        })
+      : null
 
   return (
     <section className="panel" aria-label={dict.timelineTitle}>
@@ -90,166 +259,279 @@ export function RepTimelineSvg({ attempts, dict, sourceVideoFile = null }: RepTi
         </div>
       </div>
 
-      <svg
-        viewBox={`0 0 ${width} ${height}`}
-        style={{ width: '100%', height: 'auto', display: 'block', marginTop: 6 }}
-        role="img"
-        aria-label={dict.timelineTitle}
+      {sourceVideoFile && (
+        <video
+          ref={miniVideoRef}
+          muted
+          playsInline
+          preload="auto"
+          style={{ display: 'none' }}
+          aria-hidden="true"
+        />
+      )}
+
+      <div
+        ref={chartWrapRef}
+        className="timeline-chart-wrap"
+        onPointerLeave={(e) => {
+          if (e.pointerType === 'mouse') setHoverSeq(null)
+        }}
       >
-        {/* Horizontal gridlines */}
-        {yTicks.map((tick) => {
-          const y = yOf(tick)
-          return (
-            <g key={tick}>
-              <line
-                x1={padL}
-                y1={y}
-                x2={width - padR}
-                y2={y}
-                stroke="#28303e"
-                strokeWidth="1"
-                strokeDasharray={tick === 0 ? undefined : '3 4'}
-              />
-              <text
-                x={padL - 8}
-                y={y + 4}
-                textAnchor="end"
-                fill="#939faf"
-                fontSize="11"
-                className="tabular"
-              >
-                {tick.toFixed(1)}s
-              </text>
-            </g>
-          )
-        })}
+        <svg
+          viewBox={`0 0 ${width} ${height}`}
+          style={{ width: '100%', height: 'auto', display: 'block', marginTop: 6 }}
+          role="img"
+          aria-label={dict.timelineTitle}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setCompactOpenSeq(null)
+              setHoverSeq(null)
+            }
+          }}
+        >
+          {/* Horizontal gridlines */}
+          {yTicks.map((tick) => {
+            const y = yOf(tick)
+            return (
+              <g key={tick}>
+                <line
+                  x1={padL}
+                  y1={y}
+                  x2={width - padR}
+                  y2={y}
+                  stroke="#28303e"
+                  strokeWidth="1"
+                  strokeDasharray={tick === 0 ? undefined : '3 4'}
+                />
+                <text
+                  x={padL - 8}
+                  y={y + 4}
+                  textAnchor="end"
+                  fill="#939faf"
+                  fontSize="11"
+                  className="tabular"
+                >
+                  {tick.toFixed(1)}s
+                </text>
+              </g>
+            )
+          })}
 
-        {/* Valid-rep curve */}
-        {validPoints.length >= 2 && (
-          <path
-            d={validPath}
-            fill="none"
-            stroke="#c8ff2e"
-            strokeWidth="2.5"
-            strokeLinejoin="round"
-            strokeLinecap="round"
-            opacity="0.88"
-          />
+          {/* Valid-rep curve */}
+          {validPoints.length >= 2 && (
+            <path
+              d={validPath}
+              fill="none"
+              stroke="#c8ff2e"
+              strokeWidth="2.5"
+              strokeLinejoin="round"
+              strokeLinecap="round"
+              opacity="0.88"
+            />
+          )}
+
+          {/* Attempt nodes */}
+          {attempts.map((a, idx) => {
+            const x = xOf(idx)
+            const y = yOf(a.durationMs / 1000)
+            const isPinned = a.seq === pinned.seq
+            const isBorderline =
+              a.depthQuality === DepthQuality.BORDERLINE_PARALLEL ||
+              a.depthQuality === DepthQuality.BORDERLINE_SHALLOW
+            const color = outcomeColor(a.outcome)
+
+            return (
+              <g
+                key={a.seq}
+                ref={(el) => {
+                  if (el) {
+                    nodeRefs.current.set(a.seq, el)
+                  } else {
+                    nodeRefs.current.delete(a.seq)
+                  }
+                }}
+                tabIndex={0}
+                role="button"
+                aria-pressed={isPinned}
+                aria-label={`${dict.repSeqLabel}${a.seq}: ${dict.outcomes[a.outcome]}, ${formatSeconds(a.durationMs)}`}
+                style={{ cursor: 'pointer', outline: 'none' }}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  setPinnedSeq(a.seq)
+                  setCompactOpenSeq(a.seq)
+                }}
+                onPointerEnter={(e) => {
+                  if (e.pointerType === 'mouse') {
+                    setHoverSeq(a.seq)
+                  }
+                }}
+                onFocus={() => {
+                  setPinnedSeq(a.seq)
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    setPinnedSeq(a.seq)
+                    setCompactOpenSeq(a.seq)
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault()
+                    setCompactOpenSeq(null)
+                    setHoverSeq(null)
+                  } else if (e.key === 'ArrowRight') {
+                    e.preventDefault()
+                    selectAndFocusIndex(idx + 1)
+                  } else if (e.key === 'ArrowLeft') {
+                    e.preventDefault()
+                    selectAndFocusIndex(idx - 1)
+                  } else if (e.key === 'Home') {
+                    e.preventDefault()
+                    selectAndFocusIndex(0)
+                  } else if (e.key === 'End') {
+                    e.preventDefault()
+                    selectAndFocusIndex(attempts.length - 1)
+                  }
+                }}
+              >
+                {/* Invisible touch hit-target (>= 48px friendly on mobile) */}
+                <circle cx={x} cy={y} r="24" fill="transparent" />
+
+                {isPinned && (
+                  <circle
+                    cx={x}
+                    cy={y}
+                    r="13"
+                    fill="none"
+                    stroke={color}
+                    strokeWidth="1.5"
+                    opacity="0.6"
+                  />
+                )}
+                {isBorderline && (
+                  <circle
+                    cx={x}
+                    cy={y}
+                    r="10"
+                    fill="none"
+                    stroke={color}
+                    strokeWidth="1.2"
+                    strokeDasharray="2 2"
+                    opacity="0.7"
+                  />
+                )}
+                {a.outcome === RepOutcome.REJECTED_REP ? (
+                  <rect
+                    x={x - 6}
+                    y={y - 6}
+                    width="12"
+                    height="12"
+                    rx="2"
+                    fill={color}
+                    transform={`rotate(45 ${x} ${y})`}
+                  />
+                ) : (
+                  <circle
+                    cx={x}
+                    cy={y}
+                    r={a.outcome === RepOutcome.ACCEPTED_REP ? 6.5 : 5.5}
+                    fill={a.outcome === RepOutcome.UNSCORED_TRACKING_LOSS ? '#0d1014' : color}
+                    stroke={color}
+                    strokeWidth="2.5"
+                  />
+                )}
+                <text
+                  x={x}
+                  y={height - 10}
+                  textAnchor="middle"
+                  fill={isPinned ? '#f3f5f8' : '#939faf'}
+                  fontSize="11"
+                  className="tabular"
+                >
+                  {a.seq}
+                </text>
+              </g>
+            )
+          })}
+        </svg>
+
+        {compactAttempt && compactEvidence && compactPos && (
+          <div
+            className="timeline-compact-preview"
+            role="dialog"
+            aria-label={`${dict.repSeqLabel}${compactAttempt.seq}`}
+            style={{
+              left: compactPos.leftPx,
+              top: compactPos.topPx,
+              width: previewWidth,
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="timeline-compact-head">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <strong className="tabular">#{compactAttempt.seq}</strong>
+                <span
+                  className="status-tag"
+                  style={{
+                    color: outcomeColor(compactAttempt.outcome),
+                    borderColor: outcomeColor(compactAttempt.outcome),
+                  }}
+                >
+                  {dict.outcomes[compactAttempt.outcome]}
+                </span>
+                {(compactEvidence.depthQuality === DepthQuality.BORDERLINE_PARALLEL ||
+                  compactEvidence.depthQuality === DepthQuality.BORDERLINE_SHALLOW) && (
+                  <span className="status-tag amber">
+                    {dict.depthQualities[compactEvidence.depthQuality]}
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                className="timeline-compact-dismiss"
+                aria-label={dict.timelinePreviewDismissAria}
+                onClick={() => {
+                  setCompactOpenSeq(null)
+                  setHoverSeq(null)
+                }}
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="timeline-compact-body">
+              {sourceVideoFile && !compactEvidence.isLegacy && (
+                <canvas ref={miniCanvasRef} className="timeline-compact-thumb" />
+              )}
+              <div className="timeline-compact-meta">
+                <div className="tabular" style={{ fontSize: 12, fontWeight: 700, color: '#f3f5f8' }}>
+                  {formatTimestampMs(compactSeekMs)}
+                </div>
+                <div style={{ fontSize: 11.5, color: '#c0c8d4', lineHeight: 1.35 }}>
+                  {compactEvidence.unscoredReason
+                    ? dict.unscoredReasons[compactEvidence.unscoredReason]
+                    : dict.reasons[compactAttempt.reasonCode]}
+                </div>
+                <div className="tabular" style={{ fontSize: 11, color: '#939faf' }}>
+                  {Math.round(compactAttempt.minKneeAngleDeg)}° ·{' '}
+                  {compactAttempt.minDescentRatio.toFixed(2)}
+                </div>
+              </div>
+            </div>
+            {compactAttempt.seq === pinned.seq && (
+              <div className="timeline-compact-foot">{dict.timelinePreviewPinnedHint}</div>
+            )}
+          </div>
         )}
-
-        {/* Attempt nodes */}
-        {attempts.map((a, idx) => {
-          const x = xOf(idx)
-          const y = yOf(a.durationMs / 1000)
-          const isSelected = a.seq === selected.seq
-          const color =
-            a.outcome === RepOutcome.ACCEPTED_REP
-              ? '#c8ff2e'
-              : a.outcome === RepOutcome.REJECTED_REP
-                ? '#ffb020'
-                : '#4dc9ff'
-
-          return (
-            <g
-              key={a.seq}
-              ref={(el) => {
-                if (el) {
-                  nodeRefs.current.set(a.seq, el)
-                } else {
-                  nodeRefs.current.delete(a.seq)
-                }
-              }}
-              tabIndex={0}
-              role="button"
-              aria-pressed={isSelected}
-              aria-label={`${dict.repSeqLabel}${a.seq}: ${dict.outcomes[a.outcome]}, ${formatSeconds(a.durationMs)}`}
-              style={{ cursor: 'pointer', outline: 'none' }}
-              onClick={() => setSelectedSeq(a.seq)}
-              onMouseEnter={() => setSelectedSeq(a.seq)}
-              onFocus={() => setSelectedSeq(a.seq)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault()
-                  setSelectedSeq(a.seq)
-                } else if (e.key === 'ArrowRight') {
-                  e.preventDefault()
-                  selectAndFocusIndex(idx + 1)
-                } else if (e.key === 'ArrowLeft') {
-                  e.preventDefault()
-                  selectAndFocusIndex(idx - 1)
-                } else if (e.key === 'Home') {
-                  e.preventDefault()
-                  selectAndFocusIndex(0)
-                } else if (e.key === 'End') {
-                  e.preventDefault()
-                  selectAndFocusIndex(attempts.length - 1)
-                }
-              }}
-            >
-              {isSelected && (
-                <circle
-                  cx={x}
-                  cy={y}
-                  r="13"
-                  fill="none"
-                  stroke={color}
-                  strokeWidth="1.5"
-                  opacity="0.55"
-                />
-              )}
-              {a.outcome === RepOutcome.REJECTED_REP ? (
-                <rect
-                  x={x - 6}
-                  y={y - 6}
-                  width="12"
-                  height="12"
-                  rx="2"
-                  fill={color}
-                  transform={`rotate(45 ${x} ${y})`}
-                />
-              ) : (
-                <circle
-                  cx={x}
-                  cy={y}
-                  r={a.outcome === RepOutcome.ACCEPTED_REP ? 6.5 : 5.5}
-                  fill={a.outcome === RepOutcome.UNSCORED_TRACKING_LOSS ? '#0d1014' : color}
-                  stroke={color}
-                  strokeWidth="2.5"
-                />
-              )}
-              <text
-                x={x}
-                y={height - 10}
-                textAnchor="middle"
-                fill={isSelected ? '#f3f5f8' : '#939faf'}
-                fontSize="11"
-                className="tabular"
-              >
-                {a.seq}
-              </text>
-            </g>
-          )
-        })}
-      </svg>
+      </div>
 
       <div className="inspector-box" aria-live="polite">
         <div>
           <span>{dict.repSeqLabel}</span>
-          <strong className="tabular">#{selected.seq}</strong>
+          <strong className="tabular">#{pinned.seq}</strong>
         </div>
         <div>
           <span>{dict.repOutcomeLabel}</span>
-          <strong
-            style={{
-              color:
-                selected.outcome === RepOutcome.ACCEPTED_REP
-                  ? '#c8ff2e'
-                  : selected.outcome === RepOutcome.REJECTED_REP
-                    ? '#ffb020'
-                    : '#4dc9ff',
-            }}
-          >
-            {dict.outcomes[selected.outcome]}
+          <strong style={{ color: outcomeColor(pinned.outcome) }}>
+            {dict.outcomes[pinned.outcome]}
           </strong>
         </div>
         <div>
@@ -260,19 +542,40 @@ export function RepTimelineSvg({ attempts, dict, sourceVideoFile = null }: RepTi
         </div>
         <div>
           <span>{dict.repDurationLabel}</span>
-          <strong className="tabular">{formatSeconds(selected.durationMs)}</strong>
+          <strong className="tabular">{formatSeconds(pinned.durationMs)}</strong>
         </div>
         <div>
           <span>{dict.repDepthLabel}</span>
-          <strong>{dict.depths[selected.depthTier]}</strong>
+          <strong>{dict.depths[pinned.depthTier]}</strong>
+        </div>
+        <div>
+          <span>{dict.repQualityLabel}</span>
+          <strong
+            style={{
+              color:
+                evidenceView.depthQuality === DepthQuality.BORDERLINE_PARALLEL ||
+                evidenceView.depthQuality === DepthQuality.BORDERLINE_SHALLOW
+                  ? '#ffb020'
+                  : evidenceView.depthQuality === DepthQuality.CLEAR_PASS
+                    ? '#c8ff2e'
+                    : undefined,
+            }}
+          >
+            {dict.depthQualities[evidenceView.depthQuality]}
+          </strong>
         </div>
         <div>
           <span>{dict.repMinAngleLabel}</span>
-          <strong className="tabular">{Math.round(selected.minKneeAngleDeg)}°</strong>
+          <strong className="tabular">{Math.round(pinned.minKneeAngleDeg)}°</strong>
         </div>
         <div>
           <span>{dict.repDepthRatioLabel}</span>
-          <strong className="tabular">{selected.minDescentRatio.toFixed(2)}</strong>
+          <strong className="tabular">
+            {pinned.minDescentRatio.toFixed(2)}
+            <span style={{ display: 'inline', marginLeft: 4, fontSize: 11, color: '#939faf' }}>
+              ({dict.evidenceTargetLabel} {evidenceView.targetDepthRatio.toFixed(2)})
+            </span>
+          </strong>
         </div>
         <div>
           <span>{dict.repConfLabel}</span>
@@ -303,7 +606,13 @@ export function RepTimelineSvg({ attempts, dict, sourceVideoFile = null }: RepTi
           {evidenceView.faultTimestampMs !== null && (
             <div>
               <span>{dict.repFaultTsLabel}</span>
-              <strong className="tabular" style={{ color: '#ffb020' }}>
+              <strong
+                className="tabular"
+                style={{
+                  color:
+                    pinned.outcome === RepOutcome.UNSCORED_TRACKING_LOSS ? '#4dc9ff' : '#ffb020',
+                }}
+              >
                 {formatTimestampMs(evidenceView.faultTimestampMs)}
               </strong>
             </div>
@@ -311,13 +620,28 @@ export function RepTimelineSvg({ attempts, dict, sourceVideoFile = null }: RepTi
         </div>
 
         <div style={{ gridColumn: '1 / -1' }}>
-          <span>{dict.reasons[selected.reasonCode]}</span>
-          {selected.tempoNote === 'FAST_TEMPO' && (
+          <span>{dict.reasons[pinned.reasonCode]}</span>
+          {evidenceView.depthQuality === DepthQuality.BORDERLINE_PARALLEL && (
+            <div className="muted-note" style={{ color: '#ffb020', marginTop: 4 }}>
+              {dict.borderlinePassNote}
+            </div>
+          )}
+          {evidenceView.depthQuality === DepthQuality.BORDERLINE_SHALLOW && (
+            <div className="muted-note" style={{ color: '#ffb020', marginTop: 4 }}>
+              {dict.borderlineShallowNote}
+            </div>
+          )}
+          {evidenceView.unscoredReason && (
+            <div className="muted-note" style={{ color: '#4dc9ff', marginTop: 4 }}>
+              {dict.unscoredReasons[evidenceView.unscoredReason]}
+            </div>
+          )}
+          {pinned.tempoNote === 'FAST_TEMPO' && (
             <div className="muted-note" style={{ color: '#4dc9ff', marginTop: 4 }}>
               {dict.repFastTempoNote}
             </div>
           )}
-          {selected.tempoNote === 'SLOW_TEMPO' && (
+          {pinned.tempoNote === 'SLOW_TEMPO' && (
             <div className="muted-note" style={{ marginTop: 4 }}>
               {dict.repSlowTempoNote}
             </div>
@@ -332,7 +656,18 @@ export function RepTimelineSvg({ attempts, dict, sourceVideoFile = null }: RepTi
               faultTimestampMs={evidenceView.faultTimestampMs}
               startTimestampMs={evidenceView.startTimestampMs}
               completionTimestampMs={evidenceView.completionTimestampMs}
-              isRejected={selected.outcome === RepOutcome.REJECTED_REP}
+              isRejected={pinned.outcome === RepOutcome.REJECTED_REP}
+              isUnscored={pinned.outcome === RepOutcome.UNSCORED_TRACKING_LOSS}
+              minKneeAngleDeg={evidenceView.minKneeAngleDeg}
+              measuredRatio={evidenceView.effectiveMinDescentRatio}
+              targetDepthRatio={evidenceView.targetDepthRatio}
+              calibratedSpan={evidenceView.calibratedSpan}
+              maxDepthPose={evidenceView.maxDepthPose}
+              faultPose={evidenceView.faultPose}
+              maxDepthSelectionReason={evidenceView.maxDepthSelectionReason}
+              faultSelectionReason={evidenceView.faultSelectionReason}
+              unscoredReason={evidenceView.unscoredReason}
+              trackingLossEndTimestampMs={evidenceView.trackingLossEndTimestampMs}
               dict={dict}
             />
           ) : (
