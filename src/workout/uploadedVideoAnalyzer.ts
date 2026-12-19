@@ -104,6 +104,7 @@ interface ScannedSample {
   hipToKneeSpan: number | null
   shinLength: number | null
   ankleY: number | null
+  ankleX: number | null
   primaryBlockingGate: ReadinessGateId | null
   lightingLow: boolean
 }
@@ -113,6 +114,18 @@ interface StandingWindowCriteria {
   maxAngleSpreadDeg: number
   maxSpanRelSpread: number
   maxAnkleDrift: number
+  maxAnkleXDrift: number
+}
+
+interface EvaluatedStandingWindow {
+  baseline: StandingBaseline
+  standingAnkleX: number
+  instabilityScore: number
+}
+
+interface RecoveredBaselineResult {
+  baseline: StandingBaseline
+  standingAnkleX: number
 }
 
 interface PlateauCandidate {
@@ -123,6 +136,7 @@ interface PlateauCandidate {
   medAngle: number
   medSpan: number
   medAnkleY: number
+  medAnkleX: number
   baseline: StandingBaseline
 }
 
@@ -402,7 +416,8 @@ function isSampleStandingCandidate(
     s.hipToKneeSpan !== null &&
     s.hipToKneeSpan >= minHipKneeSpan &&
     s.shinLength !== null &&
-    s.ankleY !== null
+    s.ankleY !== null &&
+    s.ankleX !== null
   )
 }
 
@@ -412,20 +427,23 @@ function evaluateStandingWindow(
   end: number,
   criteria: StandingWindowCriteria,
   protocol: ExerciseProtocolConfig,
-): StandingBaseline | null {
+): EvaluatedStandingWindow | null {
   if (start < 0 || end >= samples.length || end < start) return null
 
   const angles: number[] = []
   const spans: number[] = []
   const shins: number[] = []
   const ankleYs: number[] = []
+  const ankleXs: number[] = []
 
   let minA = Number.POSITIVE_INFINITY
   let maxA = Number.NEGATIVE_INFINITY
   let minSpan = Number.POSITIVE_INFINITY
   let maxSpan = Number.NEGATIVE_INFINITY
-  let minAnkle = Number.POSITIVE_INFINITY
-  let maxAnkle = Number.NEGATIVE_INFINITY
+  let minAnkleY = Number.POSITIVE_INFINITY
+  let maxAnkleY = Number.NEGATIVE_INFINITY
+  let minAnkleX = Number.POSITIVE_INFINITY
+  let maxAnkleX = Number.NEGATIVE_INFINITY
 
   for (let i = start; i <= end; i += 1) {
     const s = samples[i]
@@ -436,129 +454,375 @@ function evaluateStandingWindow(
     const sp = s.hipToKneeSpan!
     const sh = s.shinLength!
     const ay = s.ankleY!
+    const ax = s.ankleX!
 
     angles.push(a)
     spans.push(sp)
     shins.push(sh)
     ankleYs.push(ay)
+    ankleXs.push(ax)
 
     if (a < minA) minA = a
     if (a > maxA) maxA = a
     if (sp < minSpan) minSpan = sp
     if (sp > maxSpan) maxSpan = sp
-    if (ay < minAnkle) minAnkle = ay
-    if (ay > maxAnkle) maxAnkle = ay
+    if (ay < minAnkleY) minAnkleY = ay
+    if (ay > maxAnkleY) maxAnkleY = ay
+    if (ax < minAnkleX) minAnkleX = ax
+    if (ax > maxAnkleX) maxAnkleX = ax
   }
 
-  if (maxA - minA > criteria.maxAngleSpreadDeg) return null
+  const angleSpread = maxA - minA
+  if (angleSpread > criteria.maxAngleSpreadDeg) return null
   const medSpan = Math.max(0.06, median(spans))
-  if ((maxSpan - minSpan) / Math.max(0.04, medSpan) > criteria.maxSpanRelSpread) return null
-  if (maxAnkle - minAnkle > criteria.maxAnkleDrift) return null
+  const spanRelSpread = (maxSpan - minSpan) / Math.max(0.04, medSpan)
+  if (spanRelSpread > criteria.maxSpanRelSpread) return null
+  const ankleYSpread = maxAnkleY - minAnkleY
+  if (ankleYSpread > criteria.maxAnkleDrift) return null
+  const ankleXSpread = maxAnkleX - minAnkleX
+  if (ankleXSpread > criteria.maxAnkleXDrift) return null
+
+  const instabilityScore =
+    angleSpread / Math.max(1, criteria.maxAngleSpreadDeg) +
+    spanRelSpread / Math.max(0.01, criteria.maxSpanRelSpread) +
+    (ankleYSpread + ankleXSpread) /
+      Math.max(0.01, criteria.maxAnkleDrift + criteria.maxAnkleXDrift)
 
   return {
-    standingAngleDeg: median(angles),
-    standingHipToKneeSpan: medSpan,
-    standingShinLength: Math.max(0.05, median(shins)),
-    standingAnkleY: median(ankleYs),
-    calibratedAtMs: samples[end].timestampMs,
+    baseline: {
+      standingAngleDeg: median(angles),
+      standingHipToKneeSpan: medSpan,
+      standingShinLength: Math.max(0.05, median(shins)),
+      standingAnkleY: median(ankleYs),
+      calibratedAtMs: samples[end].timestampMs,
+    },
+    standingAnkleX: median(ankleXs),
+    instabilityScore,
   }
 }
 
 function buildBaselineFromSamples(
   selected: readonly ScannedSample[],
   calibratedAtMs: number,
-): StandingBaseline {
+): RecoveredBaselineResult {
   const angles = selected.map((s) => s.kneeAngleDeg!)
   const spans = selected.map((s) => s.hipToKneeSpan!)
   const shins = selected.map((s) => s.shinLength!)
   const ankleYs = selected.map((s) => s.ankleY!)
+  const ankleXs = selected.map((s) => s.ankleX!)
   return {
-    standingAngleDeg: median(angles),
-    standingHipToKneeSpan: Math.max(0.06, median(spans)),
-    standingShinLength: Math.max(0.05, median(shins)),
-    standingAnkleY: median(ankleYs),
-    calibratedAtMs,
+    baseline: {
+      standingAngleDeg: median(angles),
+      standingHipToKneeSpan: Math.max(0.06, median(spans)),
+      standingShinLength: Math.max(0.05, median(shins)),
+      standingAnkleY: median(ankleYs),
+      calibratedAtMs,
+    },
+    standingAnkleX: median(ankleXs),
   }
+}
+
+function computeSampleDescentRatio(
+  sample: ScannedSample,
+  baseline: StandingBaseline,
+): number | null {
+  if (sample.hipToKneeSpan === null || sample.shinLength === null) return null
+  const shinScale = Math.max(
+    0.78,
+    Math.min(1.25, sample.shinLength / Math.max(0.05, baseline.standingShinLength)),
+  )
+  return sample.hipToKneeSpan / Math.max(0.04, baseline.standingHipToKneeSpan * shinScale)
+}
+
+function isAnklePlantedNear(
+  sample: ScannedSample,
+  baseline: StandingBaseline,
+  standingAnkleX: number,
+  maxY = 0.055,
+  maxX = 0.065,
+): boolean {
+  return (
+    sample.ankleY !== null &&
+    sample.ankleX !== null &&
+    Math.abs(sample.ankleY - baseline.standingAnkleY) <= maxY &&
+    Math.abs(sample.ankleX - standingAnkleX) <= maxX
+  )
+}
+
+function isPlantedStandingFrame(
+  sample: ScannedSample,
+  baseline: StandingBaseline,
+  standingAnkleX: number,
+  protocol: ExerciseProtocolConfig,
+): boolean {
+  return (
+    isFrameInStandingBand(sample, baseline, protocol) &&
+    isAnklePlantedNear(sample, baseline, standingAnkleX)
+  )
+}
+
+function hasPlantedSquatBefore(
+  samples: readonly ScannedSample[],
+  windowStart: number,
+  baseline: StandingBaseline,
+  standingAnkleX: number,
+  protocol: ExerciseProtocolConfig,
+): boolean {
+  let plantedCount = 0
+  let firstPlanted: ScannedSample | null = null
+  let plantedStandingCount = 0
+  let deepPlantedRun = 0
+
+  for (let i = 0; i < windowStart; i += 1) {
+    const s = samples[i]
+    const planted =
+      s.allPassed &&
+      s.usable &&
+      s.isPosturePlausible &&
+      isAnklePlantedNear(s, baseline, standingAnkleX)
+
+    if (!planted) {
+      deepPlantedRun = 0
+      continue
+    }
+
+    plantedCount += 1
+    if (firstPlanted === null) firstPlanted = s
+
+    if (isFrameInStandingBand(s, baseline, protocol)) {
+      plantedStandingCount += 1
+      deepPlantedRun = 0
+      continue
+    }
+
+    const ratio = computeSampleDescentRatio(s, baseline)
+    const isDeep =
+      (ratio !== null && ratio <= protocol.halfRepRatioMax) ||
+      (s.kneeAngleDeg !== null && s.kneeAngleDeg <= protocol.halfRepAngleMax)
+    if (isDeep && plantedStandingCount >= 2) {
+      deepPlantedRun += 1
+      if (deepPlantedRun >= 2) return true
+    } else {
+      deepPlantedRun = 0
+    }
+  }
+
+  if (plantedCount < 2 || firstPlanted === null) return false
+
+  if (firstPlanted.index <= 5) {
+    const firstRatio = computeSampleDescentRatio(firstPlanted, baseline)
+    if (
+      (firstRatio !== null && firstRatio <= protocol.halfRepRatioMax) ||
+      (firstPlanted.kneeAngleDeg !== null && firstPlanted.kneeAngleDeg <= protocol.halfRepAngleMax)
+    ) {
+      return true
+    }
+  }
+
+  return false
+}
+
+function advanceStandingDwellEnd(
+  samples: readonly ScannedSample[],
+  fromIndex: number,
+  baseline: StandingBaseline,
+  standingAnkleX: number,
+  protocol: ExerciseProtocolConfig,
+): number {
+  let dwellEnd = fromIndex
+  let i = fromIndex + 1
+
+  while (i < samples.length) {
+    if (isPlantedStandingFrame(samples[i], baseline, standingAnkleX, protocol)) {
+      dwellEnd = i
+      i += 1
+      continue
+    }
+
+    let bridged = false
+    for (let gap = 1; gap <= 3 && i + gap < samples.length; gap += 1) {
+      const prev = samples[i + gap - 1]
+      const prevRatio = computeSampleDescentRatio(prev, baseline)
+      const triggersDescent =
+        prev.usable &&
+        prev.kneeAngleDeg !== null &&
+        (baseline.standingAngleDeg - prev.kneeAngleDeg >= protocol.descentStartAngleDropDeg ||
+          (prevRatio !== null && prevRatio <= protocol.descentAltRatioMax))
+      if (triggersDescent) {
+        break
+      }
+
+      if (isPlantedStandingFrame(samples[i + gap], baseline, standingAnkleX, protocol)) {
+        dwellEnd = i + gap
+        i = i + gap + 1
+        bridged = true
+        break
+      }
+    }
+
+    if (!bridged) break
+  }
+
+  return dwellEnd
 }
 
 function findLeadInBaseline(
   samples: readonly ScannedSample[],
   protocol: ExerciseProtocolConfig,
-): { baseline: StandingBaseline; endIndex: number } | null {
-  let firstSquatFlexionIdx = samples.length
-  for (let i = 0; i < samples.length; i += 1) {
-    const s = samples[i]
-    if (s.usable && s.kneeAngleDeg !== null && s.kneeAngleDeg < 142) {
-      firstSquatFlexionIdx = i
-      break
-    }
-  }
-
-  if (firstSquatFlexionIdx < protocol.calibrationFrames) {
-    return null
-  }
-
+): {
+  baseline: StandingBaseline
+  standingAnkleX: number
+  startIndex: number
+  dwellEndIndex: number
+} | null {
   const criteria: StandingWindowCriteria = {
     minAngleDeg: protocol.calibrationMinAngleDeg,
-    maxAngleSpreadDeg: 12,
-    maxSpanRelSpread: 0.1,
-    maxAnkleDrift: 0.035,
+    maxAngleSpreadDeg: protocol.calibrationMaxSpreadDeg,
+    maxSpanRelSpread: 0.12,
+    maxAnkleDrift: 0.04,
+    maxAnkleXDrift: 0.045,
   }
 
-  for (let start = 0; start <= firstSquatFlexionIdx - protocol.calibrationFrames; start += 1) {
+  for (let start = 0; start <= samples.length - protocol.calibrationFrames; start += 1) {
     if (!isSampleStandingCandidate(samples[start], criteria, protocol.calibrationMinHipKneeSpan)) {
       continue
     }
 
     let initialEnd = -1
+    let initialEval: EvaluatedStandingWindow | null = null
     let minA = Number.POSITIVE_INFINITY
     let maxA = Number.NEGATIVE_INFINITY
-    let minSpan = Number.POSITIVE_INFINITY
-    let maxSpan = Number.NEGATIVE_INFINITY
-    let minAnkle = Number.POSITIVE_INFINITY
-    let maxAnkle = Number.NEGATIVE_INFINITY
+    let minAnkleY = Number.POSITIVE_INFINITY
+    let maxAnkleY = Number.NEGATIVE_INFINITY
+    let minAnkleX = Number.POSITIVE_INFINITY
+    let maxAnkleX = Number.NEGATIVE_INFINITY
 
-    for (let end = start; end < firstSquatFlexionIdx; end += 1) {
+    for (let end = start; end < samples.length; end += 1) {
       const s = samples[end]
       if (!isSampleStandingCandidate(s, criteria, protocol.calibrationMinHipKneeSpan)) break
       const a = s.kneeAngleDeg!
-      const sp = s.hipToKneeSpan!
       const ay = s.ankleY!
+      const ax = s.ankleX!
       if (a < minA) minA = a
       if (a > maxA) maxA = a
-      if (sp < minSpan) minSpan = sp
-      if (sp > maxSpan) maxSpan = sp
-      if (ay < minAnkle) minAnkle = ay
-      if (ay > maxAnkle) maxAnkle = ay
+      if (ay < minAnkleY) minAnkleY = ay
+      if (ay > maxAnkleY) maxAnkleY = ay
+      if (ax < minAnkleX) minAnkleX = ax
+      if (ax > maxAnkleX) maxAnkleX = ax
 
       if (maxA - minA > criteria.maxAngleSpreadDeg) break
-      if (maxAnkle - minAnkle > criteria.maxAnkleDrift) break
+      if (maxAnkleY - minAnkleY > criteria.maxAnkleDrift) break
+      if (maxAnkleX - minAnkleX > criteria.maxAnkleXDrift) break
 
       const count = end - start + 1
       const elapsed = s.timestampMs - samples[start].timestampMs
       if (count >= protocol.calibrationFrames && elapsed >= protocol.calibrationMinDurationMs) {
-        const baseline = evaluateStandingWindow(samples, start, end, criteria, protocol)
-        if (baseline) {
+        const evaluated = evaluateStandingWindow(samples, start, end, criteria, protocol)
+        if (evaluated) {
           initialEnd = end
+          initialEval = evaluated
           break
         }
       }
     }
 
-    if (initialEnd < 0) continue
+    if (initialEnd < 0 || !initialEval) continue
 
-    let bestEnd = initialEnd
-    let bestBaseline = evaluateStandingWindow(samples, start, initialEnd, criteria, protocol)!
+    if (
+      hasPlantedSquatBefore(
+        samples,
+        start,
+        initialEval.baseline,
+        initialEval.standingAnkleX,
+        protocol,
+      )
+    ) {
+      return null
+    }
 
-    for (let end = initialEnd + 1; end < firstSquatFlexionIdx; end += 1) {
+    const roughDwellEnd = advanceStandingDwellEnd(
+      samples,
+      initialEnd,
+      initialEval.baseline,
+      initialEval.standingAnkleX,
+      protocol,
+    )
+
+    let bestEval = initialEval
+    let bestSubEnd = initialEnd
+
+    for (let end = initialEnd + 1; end <= roughDwellEnd; end += 1) {
       if (samples[end].timestampMs - samples[start].timestampMs > 1500) break
       const grown = evaluateStandingWindow(samples, start, end, criteria, protocol)
       if (!grown) break
-      bestEnd = end
-      bestBaseline = grown
+      if (grown.instabilityScore <= bestEval.instabilityScore) {
+        bestEval = grown
+        bestSubEnd = end
+      }
     }
 
-    return { baseline: bestBaseline, endIndex: bestEnd }
+    // Refine baseline over the quietest <= 1500 ms sub-window within the lead-in dwell.
+    const refineLimit = Math.min(roughDwellEnd, start + 180)
+    for (
+      let subStart = start;
+      subStart <= refineLimit - protocol.calibrationFrames + 1;
+      subStart += 1
+    ) {
+      if (
+        !isSampleStandingCandidate(samples[subStart], criteria, protocol.calibrationMinHipKneeSpan)
+      ) {
+        continue
+      }
+      let sMinA = Number.POSITIVE_INFINITY
+      let sMaxA = Number.NEGATIVE_INFINITY
+      let sMinAY = Number.POSITIVE_INFINITY
+      let sMaxAY = Number.NEGATIVE_INFINITY
+      let sMinAX = Number.POSITIVE_INFINITY
+      let sMaxAX = Number.NEGATIVE_INFINITY
+
+      for (let subEnd = subStart; subEnd <= refineLimit; subEnd += 1) {
+        const s = samples[subEnd]
+        if (s.timestampMs - samples[subStart].timestampMs > 1500) break
+        if (!isSampleStandingCandidate(s, criteria, protocol.calibrationMinHipKneeSpan)) break
+        const a = s.kneeAngleDeg!
+        const ay = s.ankleY!
+        const ax = s.ankleX!
+        if (a < sMinA) sMinA = a
+        if (a > sMaxA) sMaxA = a
+        if (ay < sMinAY) sMinAY = ay
+        if (ay > sMaxAY) sMaxAY = ay
+        if (ax < sMinAX) sMinAX = ax
+        if (ax > sMaxAX) sMaxAX = ax
+        if (sMaxA - sMinA > criteria.maxAngleSpreadDeg) break
+        if (sMaxAY - sMinAY > criteria.maxAnkleDrift) break
+        if (sMaxAX - sMinAX > criteria.maxAnkleXDrift) break
+
+        const count = subEnd - subStart + 1
+        const elapsed = s.timestampMs - samples[subStart].timestampMs
+        if (count >= protocol.calibrationFrames && elapsed >= protocol.calibrationMinDurationMs) {
+          const candidate = evaluateStandingWindow(samples, subStart, subEnd, criteria, protocol)
+          if (candidate && candidate.instabilityScore < bestEval.instabilityScore) {
+            bestEval = candidate
+            bestSubEnd = subEnd
+          }
+        }
+      }
+    }
+
+    const dwellEndIndex = advanceStandingDwellEnd(
+      samples,
+      Math.max(initialEnd, bestSubEnd),
+      bestEval.baseline,
+      bestEval.standingAnkleX,
+      protocol,
+    )
+
+    return {
+      baseline: bestEval.baseline,
+      standingAnkleX: bestEval.standingAnkleX,
+      startIndex: start,
+      dwellEndIndex,
+    }
   }
 
   return null
@@ -567,7 +831,7 @@ function findLeadInBaseline(
 function findLongestRecoveredHold(
   samples: readonly ScannedSample[],
   protocol: ExerciseProtocolConfig,
-): StandingBaseline | null {
+): RecoveredBaselineResult | null {
   const minFrames = 15
   const minDurationMs = 500
   const criteria: StandingWindowCriteria = {
@@ -575,10 +839,11 @@ function findLongestRecoveredHold(
     maxAngleSpreadDeg: 10,
     maxSpanRelSpread: 0.08,
     maxAnkleDrift: 0.035,
+    maxAnkleXDrift: 0.04,
   }
 
   let bestLength = 0
-  let bestBaseline: StandingBaseline | null = null
+  let bestResult: RecoveredBaselineResult | null = null
 
   let start = 0
   while (start <= samples.length - minFrames) {
@@ -589,8 +854,10 @@ function findLongestRecoveredHold(
 
     let minA = Number.POSITIVE_INFINITY
     let maxA = Number.NEGATIVE_INFINITY
-    let minAnkle = Number.POSITIVE_INFINITY
-    let maxAnkle = Number.NEGATIVE_INFINITY
+    let minAnkleY = Number.POSITIVE_INFINITY
+    let maxAnkleY = Number.NEGATIVE_INFINITY
+    let minAnkleX = Number.POSITIVE_INFINITY
+    let maxAnkleX = Number.NEGATIVE_INFINITY
     let longestEnd = -1
 
     for (let end = start; end < samples.length; end += 1) {
@@ -598,38 +865,45 @@ function findLongestRecoveredHold(
       if (!isSampleStandingCandidate(s, criteria, protocol.calibrationMinHipKneeSpan)) break
       const a = s.kneeAngleDeg!
       const ay = s.ankleY!
+      const ax = s.ankleX!
       if (a < minA) minA = a
       if (a > maxA) maxA = a
-      if (ay < minAnkle) minAnkle = ay
-      if (ay > maxAnkle) maxAnkle = ay
+      if (ay < minAnkleY) minAnkleY = ay
+      if (ay > maxAnkleY) maxAnkleY = ay
+      if (ax < minAnkleX) minAnkleX = ax
+      if (ax > maxAnkleX) maxAnkleX = ax
       if (maxA - minA > criteria.maxAngleSpreadDeg) break
-      if (maxAnkle - minAnkle > criteria.maxAnkleDrift) break
+      if (maxAnkleY - minAnkleY > criteria.maxAnkleDrift) break
+      if (maxAnkleX - minAnkleX > criteria.maxAnkleXDrift) break
       longestEnd = end
     }
 
     if (longestEnd >= start) {
       let validEnd = -1
-      let candidateBaseline: StandingBaseline | null = null
+      let candidate: EvaluatedStandingWindow | null = null
       for (let end = longestEnd; end >= start + minFrames - 1; end -= 1) {
         if (samples[end].timestampMs - samples[start].timestampMs < minDurationMs) break
         const evaluated = evaluateStandingWindow(samples, start, end, criteria, protocol)
         if (evaluated) {
           validEnd = end
-          candidateBaseline = evaluated
+          candidate = evaluated
           break
         }
       }
 
-      if (candidateBaseline && validEnd >= start) {
+      if (candidate && validEnd >= start) {
         const len = validEnd - start + 1
         if (
           len > bestLength ||
           (len === bestLength &&
-            bestBaseline !== null &&
-            candidateBaseline.standingAngleDeg > bestBaseline.standingAngleDeg)
+            bestResult !== null &&
+            candidate.baseline.standingAngleDeg > bestResult.baseline.standingAngleDeg)
         ) {
           bestLength = len
-          bestBaseline = candidateBaseline
+          bestResult = {
+            baseline: candidate.baseline,
+            standingAnkleX: candidate.standingAnkleX,
+          }
         }
         start = validEnd + 1
         continue
@@ -639,13 +913,13 @@ function findLongestRecoveredHold(
     start += 1
   }
 
-  return bestBaseline
+  return bestResult
 }
 
 function findInterRepPlateausBaseline(
   samples: readonly ScannedSample[],
   protocol: ExerciseProtocolConfig,
-): StandingBaseline | null {
+): RecoveredBaselineResult | null {
   const minFrames = 6
   const minDurationMs = 200
   const criteria: StandingWindowCriteria = {
@@ -653,6 +927,7 @@ function findInterRepPlateausBaseline(
     maxAngleSpreadDeg: 8,
     maxSpanRelSpread: 0.06,
     maxAnkleDrift: 0.025,
+    maxAnkleXDrift: 0.03,
   }
 
   const plateaus: PlateauCandidate[] = []
@@ -665,8 +940,10 @@ function findInterRepPlateausBaseline(
 
     let minA = Number.POSITIVE_INFINITY
     let maxA = Number.NEGATIVE_INFINITY
-    let minAnkle = Number.POSITIVE_INFINITY
-    let maxAnkle = Number.NEGATIVE_INFINITY
+    let minAnkleY = Number.POSITIVE_INFINITY
+    let maxAnkleY = Number.NEGATIVE_INFINITY
+    let minAnkleX = Number.POSITIVE_INFINITY
+    let maxAnkleX = Number.NEGATIVE_INFINITY
     let runEnd = i
 
     for (let j = i; j < samples.length; j += 1) {
@@ -674,37 +951,42 @@ function findInterRepPlateausBaseline(
       if (!isSampleStandingCandidate(s, criteria, protocol.calibrationMinHipKneeSpan)) break
       const a = s.kneeAngleDeg!
       const ay = s.ankleY!
+      const ax = s.ankleX!
       if (a < minA) minA = a
       if (a > maxA) maxA = a
-      if (ay < minAnkle) minAnkle = ay
-      if (ay > maxAnkle) maxAnkle = ay
+      if (ay < minAnkleY) minAnkleY = ay
+      if (ay > maxAnkleY) maxAnkleY = ay
+      if (ax < minAnkleX) minAnkleX = ax
+      if (ax > maxAnkleX) maxAnkleX = ax
       if (maxA - minA > criteria.maxAngleSpreadDeg) break
-      if (maxAnkle - minAnkle > criteria.maxAnkleDrift) break
+      if (maxAnkleY - minAnkleY > criteria.maxAnkleDrift) break
+      if (maxAnkleX - minAnkleX > criteria.maxAnkleXDrift) break
       runEnd = j
     }
 
     let validEnd = -1
-    let plateauBaseline: StandingBaseline | null = null
+    let plateauEval: EvaluatedStandingWindow | null = null
     for (let end = runEnd; end >= i + minFrames - 1; end -= 1) {
       if (samples[end].timestampMs - samples[i].timestampMs < minDurationMs) break
       const evaluated = evaluateStandingWindow(samples, i, end, criteria, protocol)
       if (evaluated) {
         validEnd = end
-        plateauBaseline = evaluated
+        plateauEval = evaluated
         break
       }
     }
 
-    if (plateauBaseline && validEnd >= i) {
+    if (plateauEval && validEnd >= i) {
       plateaus.push({
         start: i,
         end: validEnd,
         startMs: samples[i].timestampMs,
         endMs: samples[validEnd].timestampMs,
-        medAngle: plateauBaseline.standingAngleDeg,
-        medSpan: plateauBaseline.standingHipToKneeSpan,
-        medAnkleY: plateauBaseline.standingAnkleY,
-        baseline: plateauBaseline,
+        medAngle: plateauEval.baseline.standingAngleDeg,
+        medSpan: plateauEval.baseline.standingHipToKneeSpan,
+        medAnkleY: plateauEval.baseline.standingAnkleY,
+        medAnkleX: plateauEval.standingAnkleX,
+        baseline: plateauEval.baseline,
       })
       i = validEnd + 1
     } else {
@@ -734,7 +1016,10 @@ function findInterRepPlateausBaseline(
       if (!agree(anchor, other)) continue
       const separated =
         other.startMs - anchor.endMs >= 800 || anchor.startMs - other.endMs >= 800
-      if (separated || group.some((g) => g.startMs - other.endMs >= 800 || other.startMs - g.endMs >= 800)) {
+      if (
+        separated ||
+        group.some((g) => g.startMs - other.endMs >= 800 || other.startMs - g.endMs >= 800)
+      ) {
         group.push(other)
       }
     }
@@ -756,7 +1041,10 @@ function findInterRepPlateausBaseline(
     if (!hasSeparatedPair) continue
 
     const frameCount = group.reduce((acc, p) => acc + (p.end - p.start + 1), 0)
-    if (group.length > bestGroup.length || (group.length === bestGroup.length && frameCount > bestFrameCount)) {
+    if (
+      group.length > bestGroup.length ||
+      (group.length === bestGroup.length && frameCount > bestFrameCount)
+    ) {
       bestGroup = group
       bestFrameCount = frameCount
     }
@@ -773,6 +1061,146 @@ function findInterRepPlateausBaseline(
     if (p.endMs > latestMs) latestMs = p.endMs
   }
   return buildBaselineFromSamples(pooled, latestMs)
+}
+
+function resolveRecoveredReplayBoundary(
+  samples: readonly ScannedSample[],
+  baseline: StandingBaseline,
+  standingAnkleX: number,
+  protocol: ExerciseProtocolConfig,
+): {
+  replayStartIndex: number
+  scoringStartIndex: number
+  awaitInitialStanding: boolean
+  openingPartialSkipped: boolean
+} {
+  // Case A: Already upright and planted at Frame 0.
+  if (
+    samples.length > 0 &&
+    isPlantedStandingFrame(samples[0], baseline, standingAnkleX, protocol) &&
+    (samples.length === 1 ||
+      (samples[1].allPassed &&
+        samples[1].usable &&
+        samples[1].isPosturePlausible &&
+        isAnklePlantedNear(samples[1], baseline, standingAnkleX)))
+  ) {
+    const dwellEnd = advanceStandingDwellEnd(samples, 0, baseline, standingAnkleX, protocol)
+    return {
+      replayStartIndex: 0,
+      scoringStartIndex: dwellEnd,
+      awaitInitialStanding: false,
+      openingPartialSkipped: false,
+    }
+  }
+
+  // Case B: Mid-squat start or pre-workout walking before a short (< 750 ms) upright start.
+  let arrivalIndex = 0
+  for (let i = 0; i < samples.length; i += 1) {
+    const s = samples[i]
+    if (
+      s.allPassed &&
+      s.usable &&
+      s.isPosturePlausible &&
+      isAnklePlantedNear(s, baseline, standingAnkleX)
+    ) {
+      arrivalIndex = i
+      break
+    }
+  }
+
+  const openingPartialSkipped =
+    arrivalIndex <= 5 &&
+    !isPlantedStandingFrame(samples[arrivalIndex], baseline, standingAnkleX, protocol)
+
+  let recStart = -1
+  let recConfirm = -1
+  const minRecFrames = 6
+  const minRecDurationMs = 165
+
+  for (let s = arrivalIndex; s <= samples.length - minRecFrames; s += 1) {
+    if (!isPlantedStandingFrame(samples[s], baseline, standingAnkleX, protocol)) continue
+    let minA = samples[s].kneeAngleDeg!
+    let maxA = samples[s].kneeAngleDeg!
+
+    for (let e = s + 1; e < samples.length; e += 1) {
+      if (!isPlantedStandingFrame(samples[e], baseline, standingAnkleX, protocol)) break
+      const a = samples[e].kneeAngleDeg!
+      if (a < minA) minA = a
+      if (a > maxA) maxA = a
+      if (maxA - minA > 10) break
+      if (
+        e - s + 1 >= minRecFrames &&
+        samples[e].timestampMs - samples[s].timestampMs >= minRecDurationMs
+      ) {
+        recStart = s
+        recConfirm = e
+        break
+      }
+    }
+    if (recStart >= 0) break
+  }
+
+  if (recStart >= 0 && recConfirm >= recStart) {
+    // Verify we did not jump over a post-recovery squat.
+    let plantedStandingCount = 0
+    let deepAfterStandingRun = 0
+    let skippedPostRecoverySquat = false
+
+    for (let i = arrivalIndex; i < recStart; i += 1) {
+      const s = samples[i]
+      if (isPlantedStandingFrame(s, baseline, standingAnkleX, protocol)) {
+        plantedStandingCount += 1
+        deepAfterStandingRun = 0
+        continue
+      }
+      if (
+        plantedStandingCount >= 2 &&
+        s.allPassed &&
+        s.usable &&
+        s.isPosturePlausible &&
+        isAnklePlantedNear(s, baseline, standingAnkleX)
+      ) {
+        const ratio = computeSampleDescentRatio(s, baseline)
+        const isDeep =
+          (ratio !== null && ratio <= protocol.halfRepRatioMax) ||
+          (s.kneeAngleDeg !== null && s.kneeAngleDeg <= protocol.halfRepAngleMax)
+        if (isDeep) {
+          deepAfterStandingRun += 1
+          if (deepAfterStandingRun >= 2) {
+            skippedPostRecoverySquat = true
+            break
+          }
+        } else {
+          deepAfterStandingRun = 0
+        }
+      } else {
+        deepAfterStandingRun = 0
+      }
+    }
+
+    if (!skippedPostRecoverySquat) {
+      const dwellEnd = advanceStandingDwellEnd(
+        samples,
+        recConfirm,
+        baseline,
+        standingAnkleX,
+        protocol,
+      )
+      return {
+        replayStartIndex: recStart,
+        scoringStartIndex: dwellEnd,
+        awaitInitialStanding: false,
+        openingPartialSkipped,
+      }
+    }
+  }
+
+  return {
+    replayStartIndex: arrivalIndex,
+    scoringStartIndex: arrivalIndex,
+    awaitInitialStanding: true,
+    openingPartialSkipped: true,
+  }
 }
 
 function mapDominantGateFailure(
@@ -930,6 +1358,7 @@ export function analyzeUploadedPoseSequence(
       hipToKneeSpan: features.hipToKneeSpan,
       shinLength: features.shinLength,
       ankleY: features.ankleY,
+      ankleX: features.ankleX,
       primaryBlockingGate: readiness.primaryBlockingGate,
       lightingLow: readiness.lightingLow,
     })
@@ -975,34 +1404,54 @@ export function analyzeUploadedPoseSequence(
     }
   }
 
-  // Path 1: Validated standing lead-in before first squat flexion.
+  // Path 1: Validated standing lead-in before workout onset.
   const leadIn = findLeadInBaseline(samples, protocol)
   let calibrationMode: VideoCalibrationMode = 'NONE'
   let baseline: StandingBaseline | null = null
   let replayStartIndex = 0
+  let scoringStartIndex = 0
+  let awaitInitialStanding = false
   let openingPartialSkipped = false
 
   if (leadIn) {
     calibrationMode = 'STANDING_LEAD_IN'
     baseline = leadIn.baseline
-    replayStartIndex = leadIn.endIndex + 1
+    replayStartIndex = leadIn.startIndex
+    scoringStartIndex = leadIn.dwellEndIndex
+    awaitInitialStanding = false
     openingPartialSkipped = false
   } else {
     // Path 2A: Recovered contiguous upright hold anywhere in clip.
-    const holdBaseline = findLongestRecoveredHold(samples, protocol)
-    if (holdBaseline) {
+    const hold = findLongestRecoveredHold(samples, protocol)
+    if (hold) {
       calibrationMode = 'RECOVERED_UPRIGHT_HOLD'
-      baseline = holdBaseline
-      replayStartIndex = 0
-      openingPartialSkipped = !isFrameInStandingBand(samples[0], holdBaseline, protocol)
+      baseline = hold.baseline
+      const boundary = resolveRecoveredReplayBoundary(
+        samples,
+        hold.baseline,
+        hold.standingAnkleX,
+        protocol,
+      )
+      replayStartIndex = boundary.replayStartIndex
+      scoringStartIndex = boundary.scoringStartIndex
+      awaitInitialStanding = boundary.awaitInitialStanding
+      openingPartialSkipped = boundary.openingPartialSkipped
     } else {
       // Path 2B: Agreeing inter-rep upright plateaus separated by >= 800 ms.
-      const plateauBaseline = findInterRepPlateausBaseline(samples, protocol)
-      if (plateauBaseline) {
+      const plateaus = findInterRepPlateausBaseline(samples, protocol)
+      if (plateaus) {
         calibrationMode = 'INTER_REP_UPRIGHT_PLATEAUS'
-        baseline = plateauBaseline
-        replayStartIndex = 0
-        openingPartialSkipped = !isFrameInStandingBand(samples[0], plateauBaseline, protocol)
+        baseline = plateaus.baseline
+        const boundary = resolveRecoveredReplayBoundary(
+          samples,
+          plateaus.baseline,
+          plateaus.standingAnkleX,
+          protocol,
+        )
+        replayStartIndex = boundary.replayStartIndex
+        scoringStartIndex = boundary.scoringStartIndex
+        awaitInitialStanding = boundary.awaitInitialStanding
+        openingPartialSkipped = boundary.openingPartialSkipped
       }
     }
   }
@@ -1028,7 +1477,8 @@ export function analyzeUploadedPoseSequence(
   // Deterministic replay through the exact existing SquatStateMachine.
   const fsm = new SquatStateMachine(protocol)
   fsm.seedVerifiedBaseline(baseline, {
-    awaitInitialStanding: openingPartialSkipped,
+    awaitInitialStanding,
+    scoringStartTimestampMs: frames[scoringStartIndex]?.timestampMs,
   })
 
   for (let i = replayStartIndex; i < frames.length; i += 1) {

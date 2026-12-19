@@ -450,4 +450,284 @@ describe('Uploaded-video two-path calibration and sequential analysis', () => {
     expect(listed).toHaveLength(1)
     expect(listed[0].videoAnalysis?.fileName).toBe('empty.mp4')
   })
+
+  it('12. ignores walking into position before standing steadily and counts all 6 valid squats', () => {
+    const tl = new SyntheticTimeline(30)
+    // Walk into frame from left (translating offsetX/offsetY with walking knee flexion < 142 deg).
+    tl.customFrames(36, (idx, ts) => {
+      const p = idx / 35
+      return buildPoseFrame({
+        timestampMs: ts,
+        depthFraction: 0.35 + 0.15 * Math.sin(p * Math.PI * 3),
+        offsetX: 0.15 + 0.35 * p,
+        offsetY: 0.89 - 0.04 * p,
+      })
+    })
+    tl.stand(1800)
+    for (let r = 0; r < 6; r += 1) {
+      tl.squat(1.06, 1750).stand(400)
+    }
+
+    const analysis = analyzeUploadedPoseSequence(tl.frames, {
+      fileName: 'walk-in-6-reps.mp4',
+      videoDurationMs: tl.frames[tl.frames.length - 1].timestampMs,
+      telemetry: createEmptyTelemetry(),
+    })
+
+    expect(analysis.report.analysisStatus).toBe('COMPLETED')
+    expect(analysis.report.calibrationMode).toBe('STANDING_LEAD_IN')
+    expect(analysis.report.openingPartialSkipped).toBe(false)
+    expect(analysis.attempts.filter((a) => a.outcome === RepOutcome.ACCEPTED_REP)).toHaveLength(6)
+    expect(analysis.attempts.filter((a) => a.outcome === RepOutcome.REJECTED_REP)).toHaveLength(0)
+    expect(
+      analysis.attempts.filter((a) => a.outcome === RepOutcome.UNSCORED_TRACKING_LOSS),
+    ).toHaveLength(0)
+  })
+
+  it('13. classifies 4-second standing lead-in (clean or after brief settling dip) as STANDING_LEAD_IN and counts all 6 reps', () => {
+    // Sub-case A: Clean 4-second standing lead-in.
+    const clean = new SyntheticTimeline(30).stand(4000)
+    for (let r = 0; r < 6; r += 1) {
+      clean.squat(1.06, 1750).stand(350)
+    }
+    const cleanAnalysis = analyzeUploadedPoseSequence(clean.frames, {
+      fileName: 'lead-in-4s-clean.mp4',
+      videoDurationMs: clean.frames[clean.frames.length - 1].timestampMs,
+      telemetry: createEmptyTelemetry(),
+    })
+    expect(cleanAnalysis.report.analysisStatus).toBe('COMPLETED')
+    expect(cleanAnalysis.report.calibrationMode).toBe('STANDING_LEAD_IN')
+    expect(
+      cleanAnalysis.attempts.filter((a) => a.outcome === RepOutcome.ACCEPTED_REP),
+    ).toHaveLength(6)
+    expect(
+      cleanAnalysis.attempts.filter((a) => a.outcome === RepOutcome.REJECTED_REP),
+    ).toHaveLength(0)
+
+    // Sub-case B: Brief 0.6s camera-start / posture-settling dip (< 142 deg) before 4s lead-in (Clip 2 pattern).
+    const settled = new SyntheticTimeline(30)
+      .segment(0, 0.42, 300)
+      .segment(0.42, 0, 300)
+      .stand(4000)
+    for (let r = 0; r < 6; r += 1) {
+      settled.squat(1.05, 1750).stand(400)
+    }
+    const settledAnalysis = analyzeUploadedPoseSequence(settled.frames, {
+      fileName: 'lead-in-4s-settled.mp4',
+      videoDurationMs: settled.frames[settled.frames.length - 1].timestampMs,
+      telemetry: createEmptyTelemetry(),
+    })
+    expect(settledAnalysis.report.analysisStatus).toBe('COMPLETED')
+    expect(settledAnalysis.report.calibrationMode).toBe('STANDING_LEAD_IN')
+    expect(
+      settledAnalysis.attempts.filter((a) => a.outcome === RepOutcome.ACCEPTED_REP),
+    ).toHaveLength(6)
+    expect(
+      settledAnalysis.attempts.filter((a) => a.outcome === RepOutcome.REJECTED_REP),
+    ).toHaveLength(0)
+    expect(
+      settledAnalysis.attempts.filter((a) => a.outcome === RepOutcome.UNSCORED_TRACKING_LOSS),
+    ).toHaveLength(0)
+  })
+
+  it('14. still rejects genuine quarter squats occurring after workout start', () => {
+    // Path 1: Quarter squat immediately after STANDING_LEAD_IN, followed by >= 1s pause and valid squats.
+    const leadIn = new SyntheticTimeline(30)
+      .stand(2200)
+      .squat(0.32, 1200)
+      .stand(1200)
+      .squat(1.06, 1750)
+      .stand(400)
+      .squat(1.05, 1750)
+      .stand(400)
+    const leadInRes = analyzeUploadedPoseSequence(leadIn.frames, {
+      fileName: 'post-leadin-quarter.mp4',
+      videoDurationMs: leadIn.frames[leadIn.frames.length - 1].timestampMs,
+      telemetry: createEmptyTelemetry(),
+    })
+    expect(leadInRes.report.calibrationMode).toBe('STANDING_LEAD_IN')
+    expect(leadInRes.attempts.filter((a) => a.outcome === RepOutcome.ACCEPTED_REP)).toHaveLength(2)
+    const leadInRejected = leadInRes.attempts.filter((a) => a.outcome === RepOutcome.REJECTED_REP)
+    expect(leadInRejected).toHaveLength(1)
+    expect(leadInRejected[0].reasonCode).toBe(RepReasonCode.INSUFFICIENT_DEPTH_QUARTER)
+
+    // Path 2A: Upright start -> valid squat -> quarter squat -> 1.2s pause -> valid squat.
+    const direct = new SyntheticTimeline(30)
+      .squat(1.06, 1750)
+      .stand(400)
+      .squat(0.32, 1200)
+      .stand(1200)
+      .squat(1.05, 1750)
+      .stand(400)
+    const directRes = analyzeUploadedPoseSequence(direct.frames, {
+      fileName: 'recovered-quarter.mp4',
+      videoDurationMs: direct.frames[direct.frames.length - 1].timestampMs,
+      telemetry: createEmptyTelemetry(),
+    })
+    expect(directRes.report.calibrationMode).toBe('RECOVERED_UPRIGHT_HOLD')
+    expect(directRes.attempts.filter((a) => a.outcome === RepOutcome.ACCEPTED_REP)).toHaveLength(2)
+    const directRejected = directRes.attempts.filter((a) => a.outcome === RepOutcome.REJECTED_REP)
+    expect(directRejected).toHaveLength(1)
+    expect(directRejected[0].reasonCode).toBe(RepReasonCode.INSUFFICIENT_DEPTH_QUARTER)
+  })
+
+  it('15. excludes mid-squat opening across both 650 ms and 1500 ms recovery holds', () => {
+    for (const recoveryHoldMs of [650, 1500]) {
+      const tl = new SyntheticTimeline(30)
+        .segment(1.0, 0.0, 900)
+        .stand(recoveryHoldMs)
+        .squat(1.06, 1800)
+        .stand(400)
+        .squat(1.05, 1800)
+        .stand(400)
+
+      const res = analyzeUploadedPoseSequence(tl.frames, {
+        fileName: `mid-squat-${recoveryHoldMs}.mp4`,
+        videoDurationMs: tl.frames[tl.frames.length - 1].timestampMs,
+        telemetry: createEmptyTelemetry(),
+      })
+
+      expect(res.report.analysisStatus).toBe('COMPLETED')
+      expect(res.report.calibrationMode).toBe('RECOVERED_UPRIGHT_HOLD')
+      expect(res.report.openingPartialSkipped).toBe(true)
+      expect(res.attempts.filter((a) => a.outcome === RepOutcome.ACCEPTED_REP)).toHaveLength(2)
+      expect(res.attempts.filter((a) => a.outcome === RepOutcome.REJECTED_REP)).toHaveLength(0)
+    }
+  })
+
+  it('16. produces zero phantom attempts during normal and extended inter-rep standing pauses', () => {
+    const tl = new SyntheticTimeline(30)
+      .stand(2200)
+      .squat(1.06, 1750)
+      .stand(400)
+      .squat(1.05, 1750)
+      .stand(1500)
+      .squat(1.07, 1750)
+      .stand(3500)
+      .squat(1.05, 1750)
+      .stand(500)
+
+    const res = analyzeUploadedPoseSequence(tl.frames, {
+      fileName: 'inter-rep-pauses.mp4',
+      videoDurationMs: tl.frames[tl.frames.length - 1].timestampMs,
+      telemetry: createEmptyTelemetry(),
+    })
+
+    expect(res.report.analysisStatus).toBe('COMPLETED')
+    expect(res.report.calibrationMode).toBe('STANDING_LEAD_IN')
+    expect(res.attempts.filter((a) => a.outcome === RepOutcome.ACCEPTED_REP)).toHaveLength(4)
+    expect(res.attempts.filter((a) => a.outcome === RepOutcome.REJECTED_REP)).toHaveLength(0)
+    expect(res.attempts.filter((a) => a.outcome === RepOutcome.UNSCORED_TRACKING_LOSS)).toHaveLength(
+      0,
+    )
+  })
+
+  it('17. cleanly separates accepted and rejected attempts in a mixed workout after walk-in', () => {
+    const tl = new SyntheticTimeline(30)
+    // Walk into position with flexing knees.
+    tl.customFrames(24, (idx, ts) => {
+      const p = idx / 23
+      return buildPoseFrame({
+        timestampMs: ts,
+        depthFraction: 0.3 + 0.15 * Math.sin(p * Math.PI * 2),
+        offsetX: 0.2 + 0.3 * p,
+        offsetY: 0.88 - 0.03 * p,
+      })
+    })
+    tl.stand(2000)
+    // Valid parallel
+    tl.squat(1.04, 1750).stand(400)
+    // Rejected half
+    tl.squat(0.55, 1450).stand(400)
+    // Valid below-parallel
+    tl.squat(1.18, 1900).stand(400)
+    // Rejected quarter
+    tl.squat(0.32, 1200).stand(400)
+    // Rejected incomplete ascent followed by full recovery rep
+    tl.segment(0, 1.05, 850)
+      .segment(1.05, 0.45, 500)
+      .segment(0.45, 1.05, 650)
+      .segment(1.05, 0, 850)
+      .stand(400)
+    // Valid parallel
+    tl.squat(1.05, 1750).stand(400)
+
+    const res = analyzeUploadedPoseSequence(tl.frames, {
+      fileName: 'mixed-workout.mp4',
+      videoDurationMs: tl.frames[tl.frames.length - 1].timestampMs,
+      telemetry: createEmptyTelemetry(),
+    })
+
+    expect(res.report.analysisStatus).toBe('COMPLETED')
+    expect(res.report.calibrationMode).toBe('STANDING_LEAD_IN')
+    expect(res.attempts.filter((a) => a.outcome === RepOutcome.ACCEPTED_REP)).toHaveLength(4)
+    const rejected = res.attempts.filter((a) => a.outcome === RepOutcome.REJECTED_REP)
+    expect(rejected).toHaveLength(3)
+    expect(rejected.map((r) => r.reasonCode)).toEqual([
+      RepReasonCode.INSUFFICIENT_DEPTH_HALF,
+      RepReasonCode.INSUFFICIENT_DEPTH_QUARTER,
+      RepReasonCode.INCOMPLETE_ASCENT,
+    ])
+  })
+
+  it('18. reports accurate calibration modes and preserves UNVERIFIED_UPLOAD across all paths', () => {
+    const cases = [
+      {
+        name: 'lead-in',
+        tl: new SyntheticTimeline(30).stand(2500).squat(1.06, 1750).stand(400),
+        expectedStatus: 'COMPLETED' as const,
+        expectedMode: 'STANDING_LEAD_IN' as const,
+      },
+      {
+        name: 'recovered-hold',
+        tl: new SyntheticTimeline(30).squat(1.06, 1750).stand(650).squat(1.05, 1750).stand(400),
+        expectedStatus: 'COMPLETED' as const,
+        expectedMode: 'RECOVERED_UPRIGHT_HOLD' as const,
+      },
+      {
+        name: 'plateaus',
+        tl: new SyntheticTimeline(30)
+          .segment(0, 1.06, 750)
+          .segment(1.06, 1.06, 120)
+          .segment(1.06, 0, 750)
+          .stand(240)
+          .segment(0, 1.05, 750)
+          .segment(1.05, 1.05, 120)
+          .segment(1.05, 0, 750)
+          .stand(240),
+        expectedStatus: 'COMPLETED' as const,
+        expectedMode: 'INTER_REP_UPRIGHT_PLATEAUS' as const,
+      },
+      {
+        name: 'none',
+        tl: new SyntheticTimeline(30)
+          .segment(0.5, 0.95, 700)
+          .segment(0.95, 0.5, 700)
+          .segment(0.5, 0.95, 700)
+          .segment(0.95, 0.5, 700),
+        expectedStatus: 'CALIBRATION_FAILED' as const,
+        expectedMode: 'NONE' as const,
+      },
+    ]
+
+    for (const c of cases) {
+      const analysis = analyzeUploadedPoseSequence(c.tl.frames, {
+        fileName: `${c.name}.mp4`,
+        videoDurationMs: c.tl.frames[c.tl.frames.length - 1].timestampMs,
+        telemetry: createEmptyTelemetry(),
+      })
+      expect(analysis.report.analysisStatus).toBe(c.expectedStatus)
+      expect(analysis.report.calibrationMode).toBe(c.expectedMode)
+
+      const session = buildUploadedVideoSession({
+        sessionId: `mode-${c.name}`,
+        athleteName: '',
+        language: 'en',
+        mode: WorkoutMode.UNLIMITED,
+        analysis,
+        telemetry: createEmptyTelemetry(),
+      })
+      expect(session.verificationStatus).toBe(VerificationStatus.UNVERIFIED_UPLOAD)
+    }
+  })
 })

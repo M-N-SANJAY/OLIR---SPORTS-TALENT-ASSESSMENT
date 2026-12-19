@@ -78,6 +78,7 @@ export class SquatStateMachine {
   private pausedReason: 'LOW_CONFIDENCE' | 'OUT_OF_FRAME' | 'SECOND_PERSON' | 'LOW_LIGHT' | null
   private awaitingInitialStanding: boolean
   private initialStandingDwell: number
+  private scoringStartTimestampMs: number | null
   private history: RepAttemptRecord[]
 
   constructor(config: ExerciseProtocolConfig = DEFAULT_SQUAT_PROTOCOL) {
@@ -102,6 +103,7 @@ export class SquatStateMachine {
     this.pausedReason = null
     this.awaitingInitialStanding = false
     this.initialStandingDwell = 0
+    this.scoringStartTimestampMs = null
     this.history = []
   }
 
@@ -142,6 +144,7 @@ export class SquatStateMachine {
     this.pausedReason = null
     this.awaitingInitialStanding = false
     this.initialStandingDwell = 0
+    this.scoringStartTimestampMs = null
     this.history = []
   }
 
@@ -156,6 +159,7 @@ export class SquatStateMachine {
     this.pausedReason = null
     this.awaitingInitialStanding = false
     this.initialStandingDwell = 0
+    this.scoringStartTimestampMs = null
     this.phase = SquatPhase.UNREADY
   }
 
@@ -164,10 +168,12 @@ export class SquatStateMachine {
    * uploaded-video replay) without altering any live-webcam validation rules.
    * When awaitInitialStanding is true, partial opening movement is ignored
    * until the athlete holds the standing band for standingDwellFrames.
+   * When scoringStartTimestampMs is set, frames earlier than that timestamp
+   * warm up the feature filter in READY_STANDING without creating attempts.
    */
   seedVerifiedBaseline(
     baseline: StandingBaseline,
-    options?: { awaitInitialStanding?: boolean },
+    options?: { awaitInitialStanding?: boolean; scoringStartTimestampMs?: number },
   ): void {
     this.extractor.reset()
     this.clearCalibration()
@@ -180,6 +186,11 @@ export class SquatStateMachine {
     this.phase = SquatPhase.READY_STANDING
     this.awaitingInitialStanding = Boolean(options?.awaitInitialStanding)
     this.initialStandingDwell = 0
+    this.scoringStartTimestampMs =
+      typeof options?.scoringStartTimestampMs === 'number' &&
+      Number.isFinite(options.scoringStartTimestampMs)
+        ? options.scoringStartTimestampMs
+        : null
   }
 
   /**
@@ -196,6 +207,7 @@ export class SquatStateMachine {
     this.pausedReason = null
     this.awaitingInitialStanding = false
     this.initialStandingDwell = 0
+    this.scoringStartTimestampMs = null
     if (this.baseline !== null) {
       this.phase = SquatPhase.READY_STANDING
     } else {
@@ -442,6 +454,31 @@ export class SquatStateMachine {
 
     // Active assessment states (baseline is locked).
     const baseline = this.baseline
+    if (
+      this.scoringStartTimestampMs !== null &&
+      frame.timestampMs < this.scoringStartTimestampMs
+    ) {
+      this.activeCycle = null
+      this.pausedFromPhase = null
+      this.pauseStartedAtMs = null
+      this.pausedEmittedAbort = false
+      this.pausedReason = null
+      this.phase = SquatPhase.READY_STANDING
+      const preRatio =
+        features.hipToKneeSpan !== null && features.shinLength !== null
+          ? this.computeDescentRatio(features.hipToKneeSpan, features.shinLength, baseline)
+          : 1
+      return this.buildResult(
+        readiness,
+        preRatio,
+        features.kneeAngleDeg,
+        features.confidence,
+        features.viewpoint,
+        features.activeLeg,
+        null,
+      )
+    }
+
     let emittedEvent: RepAttemptRecord | null = null
 
     const pauseReason: 'LOW_CONFIDENCE' | 'OUT_OF_FRAME' | 'SECOND_PERSON' | 'LOW_LIGHT' | null =
