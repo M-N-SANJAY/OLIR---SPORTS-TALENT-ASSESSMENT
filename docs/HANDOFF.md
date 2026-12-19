@@ -1,7 +1,7 @@
 # ஒளிர் (OLIR) — Conversation & Phase Handoff Record
 
-**Last Updated:** 2026-12-19 (Phase 2 Shared Exercise Architecture Contract & Thin Squat Adapter)  
-**Current Phase:** `Phase 2 Complete (Shared ExerciseModule Contract Verified — 82/82 Tests; Awaiting Phase 3 Android PWA Approval)`  
+**Last Updated:** 2026-12-19 (Phase 3 Minimal Android PWA Foundation)  
+**Current Phase:** `Phase 3 Complete (Minimal Android PWA Foundation — 96/96 Automated Tests; Physical Android/Offline Checks Pending; Awaiting Phase 4 Approval)`  
 **Canonical Workspace:** `C:\dev\olir`  
 **Workflow Mode:** One active developer, strictly sequential, zero parallel agents/subagents/swarms/worktrees.  
 **Official Brand & Typography:** **ஒளிர்** (Tamil) / **OLIR** (English/Latin) · **Anek Tamil Variable** (`@fontsource-variable/anek-tamil@5.3.1`) & **Anek Latin Variable** (`@fontsource-variable/anek-latin@5.3.1`), bundled locally via Vite for offline rendering.  
@@ -39,10 +39,18 @@
     - Applied minimal backward-compatible widening to `sessionMetrics.ts`, `sessionStore.ts` (optional `exerciseId`/`protocolVersion` on drafts; legacy records default to `'squat'`), `uploadedVideoAnalyzer.ts` (`buildUploadedVideoSession`), `workoutSessionController.ts` (owns `ExerciseModule`/`LiveExerciseEngine` + idle-only `setExerciseModule`), `UploadedVideoStage.tsx`, and `App.tsx`. Kept `squatProtocol.ts`, `squatStateMachine.ts`, `featureExtractor.ts`, `cameraReadiness.ts`, `oneEuroFilter.ts`, `poseProvider.ts`, `types.ts`, `PoseStageCanvas.tsx`, `package.json`, and all 7 original test files (`76/76`) untouched.
     - Intentionally deferred `MediaPipePoseProvider` singleton sharing and camera/uploaded-video ownership restructuring out of Phase 2 (separate audit/implementation scoped to Phase 3 Android PWA & Phase 9 bundle optimisation) so Phase 2 stays strictly minimal.
     - Added `tests/exerciseContract.test.ts` (6 tests proving pure domain contract, exact Case A & Case B equivalence including native VFR / 30 / 15 FPS & live lockstep replay, lifecycle/recalibrate/pause-abort/reset equivalence, non-squat mock engine via `WorkoutSessionController`, legacy squat storage compatibility, and lazy dynamic registry behavior).
-- **Current blocker:** None for code. Awaiting explicit user approval before starting Phase 3 (Minimal Android PWA Foundation).
+  - Milestone 12 (Phase 3 — Minimal Android PWA Foundation):
+    - Pruned unused MediaPipe WASM binaries in `scripts/setup-mediapipe.mjs` (`mask_tracker_wasm_*` and `vision_wasm_module_internal.*`, `51.65 MB`) after confirming `FilesetResolver.forVisionTasks('/mediapipe/wasm')` resolves strictly `vision_wasm_internal.js` and `vision_wasm_internal.wasm`; deleted unreferenced `public/icons.svg` (`5,031 B`). Preserved exact `pose_landmarker_lite.task` (`5,777,746` B), inference config, and squat logic untouched.
+    - Added pure-Node icon generator `scripts/generate-pwa-icons.mjs` producing branded Charcoal `#0d1014` / Electric-Lime `#c8ff2e` `public/favicon.svg`, `pwa-192x192.png`, `pwa-512x512.png`, `pwa-maskable-512x512.png` (central 80% safe zone), and `apple-touch-icon-180x180.png`; updated `index.html` with `viewport-fit=cover`, `apple-touch-icon`, and `mobile-web-app-capable`.
+    - Installed exact `vite-plugin-pwa@2.0.0` (verified Vite `^8.0.0` peer compatibility); created `src/pwa/pwaConfig.ts` (`name: 'ஒளிர் (OLIR)'`, `short_name: 'OLIR'`, `display: 'standalone'`, `orientation: 'any'`, `#0d1014`) and `src/pwa/registerPwa.ts` (prod-only SW registration, `registerType: 'prompt'` safe idle-only update banner, stale runtime cache eviction, online/non-saveData idle MediaPipe cache warming). Configured two-tier Workbox caching (`olir-mediapipe-v1.5.0` & `olir-audio-v1` `CacheFirst`, `globIgnores: ['**/mediapipe/**']`, `navigateFallbackDenylist: [/^\/mediapipe\//, /^\/audio\//]`, `dontCacheBustURLsMatching` for hashed assets, `devOptions.enabled: false`).
+    - Added `src/pwa/wakeLock.ts` (`ScreenWakeLockManager` with race-guarded `acquire()`, explicit release on Pause/Finish/Reset/`visibilitychange`/`pagehide`/`dispose()`, and graceful unsupported/denied handling).
+    - Added `src/cv/cameraLifecycle.ts` (`CameraLifecycleController`, `mapMediaError`, `shouldMirrorPreview`) handling front/rear camera switching, mirroring (`user` mirrored, `environment` & `local_video` unmirrored), `OverconstrainedError` fallback, intentional background track release (zero false `CAMERA_DISCONNECTED`), and user-initiated resume reacquisition. Extended `WorkoutSessionController` backward-compatibly with `cameraStreamReleased`, `suspendForBackground()`, and `notifyCameraReacquiredAndResume()`, preserving active counts and elapsed time across background pauses.
+    - Applied minimal Android responsive CSS in `src/index.css` (safe-area insets, `overflow-x: clip`, portrait `3:4` & landscape `16:9` camera stage rules, unclipped mobile empty stage, `>= 48 px` `@media (pointer: coarse)` targets, compact `<= 380 px` workout buttons) and added EN/TA strings preserving 100% key parity.
+    - Added `tests/phase3AndroidPwa.test.ts` (14 tests). Offline functionality, Android installability, wake lock behaviour, and live camera/webcam regressions **must** be verified on physical devices before claiming live Android/offline validation.
+- **Current blocker:** None for code. Physical-device Android Chrome + laptop Chrome checks remain pending manual testing. Awaiting explicit user approval before starting Phase 4 (Sit-up Engine).
 - **Next highest-value task:**
-  1. Wait for explicit approval to start **Phase 3 (Minimal Android PWA Foundation)** — pruning unused MediaPipe WASM binaries, installing `vite-plugin-pwa`, manifest/icons, two-tier caching, Wake Lock, Android camera track cleanup, Front/Rear toggle, and portrait stage layout.
-  2. In parallel outside code changes (manual QA), run `npm run build && npm run preview` → open `http://localhost:4173` on this `i3-10110U` laptop (and physical Android Chrome via `adb reverse`), record real measured FPS / `meanInferenceMs` / `p95InferenceMs` / FAR / FRR from the telemetry drawer & exported JSON.
+  1. Execute the 9-step physical verification checklist (Android Chrome + laptop Chrome) covering PWA install, camera access, front/rear switching, portrait/landscape, Wake Lock, background/resume, offline cold reload, offline squat assessment, and laptop webcam squat regression; record measured results here.
+  2. Wait for explicit approval to start **Phase 4 (Sit-up Engine)**.
   3. Optionally run `$env:SARVAM_API_KEY="..."; npm run generate:audio` locally (never paste the key into Antigravity) to populate `public/audio/{en,ta}/*.mp3`.
 - **Deferred features (preserved in `docs/REQUIREMENTS_TRACEABILITY.md`):** Rule-based sports recommendations UI (stretch), Vertical Jump, Sit-ups, Short Run, Cloud Neon DB/sync, Leaderboards, Trainer review workflow, `vite-plugin-pwa` offline precache worker (optional next step once live squat validation is confirmed).
 - **Known limitations:**
@@ -54,18 +62,26 @@
 
 ## 2. Automated Verification Log (Latest Run)
 
-- `npm run lint` (`oxlint`): **0 warnings and 0 errors** (44 files, 116 rules).
+- `npm run lint` (`oxlint`): **0 warnings and 0 errors** (50 files, 116 rules).
 - `npx tsc -b --noEmit` (via `npm run build`): **exit 0**.
-- `npm test` (`vitest run`): **8 test files, 82/82 passed** (all 76 original tests unmodified + 6 new Phase 2 contract tests):
+- `npm test` (`vitest run`): **9 test files, 96/96 passed** (all 82 prior tests unmodified + 14 new Phase 3 tests):
   - `tests/uploadedVideoAnalysis.test.ts` (`19` tests)
   - `tests/phaseBJudgingAndEvidence.test.ts` (`15` tests)
+  - `tests/phase3AndroidPwa.test.ts` (`14` tests — new in Phase 3)
   - `tests/squatStateMachine.test.ts` (`12` tests)
   - `tests/phaseCFinalValidation.test.ts` (`11` tests)
   - `tests/workoutLifecycleRegression.test.ts` (`9` tests)
   - `tests/readinessAndCoaching.test.ts` (`6` tests)
-  - `tests/exerciseContract.test.ts` (`6` tests — new in Phase 2)
+  - `tests/exerciseContract.test.ts` (`6` tests)
   - `tests/analyticsAndI18n.test.ts` (`4` tests)
-- `npm run build` (`tsc -b && vite build`): **exit 0** (`vite v8.4.4`, 48 modules transformed, `538 ms`; expected chunk-size notice: `index-CjL1Lbme.js` is `575.11 kB` > `500 kB`). Prior Milestone 9 `dist/` secret scan (`SARVAM_API_KEY|VITE_SARVAM|api-subscription-key`) reported **CLEAN**; zero athlete media/MP4 files in repo.
+- `npm run build` (`tsc -b && vite build`): **exit 0** (`vite v8.4.4`, 55 modules transformed, `487 ms`, `PWA v2.0.0`, `mode generateSW`, `precache 17 entries (837.23 KiB)`, `dist/manifest.webmanifest`, `dist/sw.js`, `dist/workbox-835c8c05.js`). `dist/` secret scan (`SARVAM_API_KEY|VITE_SARVAM|api-subscription-key`): **CLEAN**.
+- `npm run setup:mediapipe`: **exit 0** (`2` required WASM files synced, `pose_landmarker_lite.task` `5,777,746` bytes preserved).
+
+#### Phase 3 Build & Asset Delta (vs Pre-Phase-3 at `ad2c501`)
+- **Total `dist/` on disk:** `72,364,529 B` (`72.36 MB`) -> **`20,798,654 B` (`20.80 MB`) raw** (**`-51,565,875 B` / `-71.3%`**).
+- **App shell (excl. `mediapipe/`, incl. SW + Workbox + icons + manifest + 5 WOFF2 fonts):** **`881,749 B` raw | `420,055 B` Gzip-9 | `390,470 B` Brotli-11** (initial JS `index-8oB4sMnt.js`: `592,775 B` raw | `170,951 B` Gzip-9 / Vite lvl-6: `172.71 kB` | `143,913 B` Brotli-11; CSS `index-BtOjMxpk.css`: `24,873 B` raw | `7,794 B` Gzip-9 | `6,900 B` Brotli-11; lazy PWA chunks: `virtual_pwa-register` `897 B`, `workbox-window` `5,653 B`).
+- **Active MediaPipe runtime (`olir-mediapipe-v1.5.0`, unchanged bytes):** `19,916,905 B` raw | `8,891,434 B` Gzip-9 | `7,335,640 B` Brotli-11.
+- **Physical-device status:** Offline cold reload, offline squat assessment, Wake Lock, front/rear camera switching, portrait/landscape layout, and live Android Chrome performance remain **NOT MEASURED / PENDING PHYSICAL-DEVICE TEST**.
 
 #### Phase 2 Build Chunk Delta (vs Phase 1 Baseline at `e9c1b18`)
 - `index-CjL1Lbme.js` (initial JS): `575,112 B` (`575.11 kB`) raw | `166,267 B` Gzip-9 (Vite lvl-6: `167.97 kB`) | `140,187 B` Brotli-11 — **`+3,375 B` (`+0.59%`) raw**, **`+607 B` (`+0.37%`) Gzip-9**, **`+892 B` (`+0.64%`) Brotli-11** vs `index-BkbcauhP.js`.

@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState, type ChangeEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { formatClock, type StoredWorkoutSession } from './analytics/sessionMetrics'
 import { AudioEngine } from './coaching/audioEngine'
 import { CuePriority, EarconKind, type CoachingCueId } from './coaching/phraseCatalog'
+import type { CameraFacingMode } from './cv/cameraLifecycle'
 import {
   squatExerciseModule,
   toSquatStepResult,
@@ -20,6 +21,8 @@ import {
 import { en } from './i18n/en'
 import { ta } from './i18n/ta'
 import type { Language } from './i18n/types'
+import { initPwaServiceWorker, type PwaController } from './pwa/registerPwa'
+import { ScreenWakeLockManager } from './pwa/wakeLock'
 import {
   clearAllLocalData,
   defaultSessionStore,
@@ -84,12 +87,21 @@ export default function App() {
     () => new WorkoutSessionController(defaultSessionStore, squatExerciseModule),
   )
   const [audioEngine] = useState(() => new AudioEngine(false))
+  const [wakeLock] = useState(() => new ScreenWakeLockManager())
 
   const [viewState, setViewState] = useState<WorkoutViewState>(() => controller.getState())
   const [lang, setLang] = useState<Language>('en')
   const [muted, setMuted] = useState(false)
   const [athleteName, setAthleteName] = useState('')
   const [activeTab, setActiveTab] = useState<'workout' | 'results'>('workout')
+  const [cameraFacing, setCameraFacing] = useState<CameraFacingMode>('user')
+  const [backgroundReleaseToken, setBackgroundReleaseToken] = useState(0)
+  const [reacquireToken, setReacquireToken] = useState(0)
+  const [stageBootKey, setStageBootKey] = useState(0)
+  const [cameraReacquiring, setCameraReacquiring] = useState(false)
+  const [videoAspect, setVideoAspect] = useState<'portrait' | 'landscape'>('landscape')
+  const [pwaUpdateReady, setPwaUpdateReady] = useState(false)
+  const pwaCtrlRef = useRef<PwaController | null>(null)
 
   const [pendingVideoFile, setPendingVideoFile] = useState<File | null>(null)
   const [ephemeralVideo, setEphemeralVideo] = useState<{
@@ -124,6 +136,30 @@ export default function App() {
   useEffect(() => {
     audioEngine.setMuted(muted)
   }, [audioEngine, muted])
+
+  // Register production-only PWA service worker (no-op in dev mode).
+  useEffect(() => {
+    const pwaCtrl = initPwaServiceWorker({
+      isProd: import.meta.env.PROD,
+      onUpdateReady: () => {
+        setPwaUpdateReady(true)
+      },
+    })
+    pwaCtrlRef.current = pwaCtrl
+    return () => {
+      pwaCtrl.dispose()
+      pwaCtrlRef.current = null
+    }
+  }, [])
+
+  // Bind Screen Wake Lock page-hide/visibility release and dispose on unmount.
+  useEffect(() => {
+    const unbind = wakeLock.bindVisibilityListeners()
+    return () => {
+      unbind()
+      void wakeLock.dispose()
+    }
+  }, [wakeLock])
 
   // Load persisted settings, session history, and any interrupted draft (idempotent).
   useEffect(() => {
@@ -189,6 +225,7 @@ export default function App() {
   }, [])
 
   const finishAndSave = useCallback(async () => {
+    void wakeLock.release()
     const saved = await controller.finishSession({
       athleteName,
       language: lang,
@@ -205,22 +242,55 @@ export default function App() {
     audioEngine.speakCue('session_complete', dict.cues.session_complete, lang)
 
     setPendingVideoFile(null)
+    setCameraReacquiring(false)
     setActiveCueText(null)
     setActiveCueTone('default')
     setActiveTab('results')
-  }, [athleteName, audioEngine, controller, dict.cues.session_complete, lang])
+  }, [athleteName, audioEngine, controller, dict.cues.session_complete, lang, wakeLock])
 
-  // Auto-pause on tab hidden (non-accusatory continuity, REQ-040).
+  // Hold Screen Wake Lock only while an active visible webcam workout is running.
+  const wakeLockWanted =
+    viewState.source === 'webcam' &&
+    !viewState.manualPaused &&
+    !viewState.visibilityPaused &&
+    !viewState.cameraStreamReleased &&
+    viewState.cameraError === null
+
   useEffect(() => {
-    const onVisibility = () => {
+    if (wakeLockWanted) {
+      void wakeLock.acquire()
+    } else {
+      void wakeLock.release()
+    }
+  }, [wakeLockWanted, wakeLock])
+
+  // Release camera tracks & wake lock on background/pagehide without emitting
+  // false CAMERA_DISCONNECTED errors (non-accusatory continuity, REQ-040).
+  useEffect(() => {
+    const suspendCameraForBackground = () => {
       const state = controller.getState()
-      if (document.hidden && state.source === 'webcam' && !state.manualPaused) {
-        controller.pauseSession('visibility', Date.now(), performance.now())
+      if (state.source !== 'webcam') return
+      void wakeLock.release()
+      if (state.cameraStreamReleased) return
+      controller.suspendForBackground(Date.now(), performance.now())
+      setCameraReacquiring(false)
+      setBackgroundReleaseToken((prev) => prev + 1)
+    }
+    const onVisibility = () => {
+      if (document.hidden) {
+        suspendCameraForBackground()
       }
     }
+    const onPageHide = () => {
+      suspendCameraForBackground()
+    }
     document.addEventListener('visibilitychange', onVisibility)
-    return () => document.removeEventListener('visibilitychange', onVisibility)
-  }, [controller])
+    window.addEventListener('pagehide', onPageHide)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('pagehide', onPageHide)
+    }
+  }, [controller, wakeLock])
 
   // Protect active workout against accidental refresh/close (REQ-021).
   useEffect(() => {
@@ -276,10 +346,26 @@ export default function App() {
 
   const handleCameraError = useCallback(
     (code: CameraErrorCode | null) => {
+      if (code !== null) {
+        void wakeLock.release()
+      }
       controller.handleCameraError(code, Date.now(), performance.now())
     },
-    [controller],
+    [controller, wakeLock],
   )
+
+  const handleCameraStreamReady = useCallback(() => {
+    setCameraReacquiring(false)
+    controller.notifyCameraReacquiredAndResume(performance.now())
+  }, [controller])
+
+  const handleVideoAspectChange = useCallback((aspect: 'portrait' | 'landscape') => {
+    setVideoAspect(aspect)
+  }, [])
+
+  const handleCameraReacquiringChange = useCallback((reacquiring: boolean) => {
+    setCameraReacquiring(reacquiring)
+  }, [])
 
   const handlePoseFrame = useCallback(
     (
@@ -394,10 +480,30 @@ export default function App() {
   const handleStartWebcam = () => {
     setPendingVideoFile(null)
     setEphemeralVideo(null)
+    setCameraReacquiring(false)
+    setVideoAspect('landscape')
     controller.startSession('webcam', viewState.mode, Date.now(), performance.now())
     setActiveCueText(dict.cues.setup_ready)
     setActiveCueTone('default')
     setActiveTab('workout')
+  }
+
+  const handleRetryCamera = () => {
+    const state = controller.getState()
+    if (state.source === 'webcam' && delegate !== 'NONE') {
+      setCameraReacquiring(true)
+      setReacquireToken((prev) => prev + 1)
+      return
+    }
+    if (state.source === 'webcam') {
+      setStageBootKey((prev) => prev + 1)
+      return
+    }
+    handleStartWebcam()
+  }
+
+  const handleSwitchCameraFacing = () => {
+    setCameraFacing((prev) => (prev === 'user' ? 'environment' : 'user'))
   }
 
   const handleSelectLocalVideo = (e: ChangeEvent<HTMLInputElement>) => {
@@ -470,16 +576,24 @@ export default function App() {
   }, [dict.uploadCancelledToast, showToast])
 
   const handleStopWithoutSave = () => {
+    void wakeLock.release()
     controller.stopWithoutSave(performance.now())
     setPendingVideoFile(null)
+    setCameraReacquiring(false)
     setActiveCueText(null)
     setActiveCueTone('default')
   }
 
   const handleTogglePause = () => {
     if (viewState.manualPaused) {
-      controller.resumeSession(performance.now())
+      if (viewState.cameraStreamReleased && viewState.source === 'webcam') {
+        setCameraReacquiring(true)
+        setReacquireToken((prev) => prev + 1)
+      } else {
+        controller.resumeSession(performance.now())
+      }
     } else {
+      void wakeLock.release()
       controller.pauseSession('manual', Date.now(), performance.now())
     }
   }
@@ -492,7 +606,12 @@ export default function App() {
 
   const handleRestartCount = () => {
     audioEngine.stopSpeech()
+    void wakeLock.release()
     controller.restartCount(Date.now(), performance.now())
+    if (viewState.source === 'webcam' && viewState.cameraStreamReleased) {
+      setCameraReacquiring(true)
+      setReacquireToken((prev) => prev + 1)
+    }
     setActiveCueText(dict.cues.setup_ready)
     setActiveCueTone('default')
   }
@@ -524,6 +643,7 @@ export default function App() {
     manualPaused,
     visibilityPaused,
     cameraError,
+    cameraStreamReleased,
     frameEpoch,
     phase,
     isCalibrated,
@@ -605,35 +725,76 @@ export default function App() {
         </div>
 
         {activeTab === 'workout' && (
-          <div className="mode-group" aria-label={dict.modeLabel}>
-            <span className="mode-label">{dict.modeLabel}:</span>
-            {(
-              [
-                [WorkoutMode.UNLIMITED, dict.modeUnlimited],
-                [WorkoutMode.TIMED_30, dict.modeTimed30],
-                [WorkoutMode.TIMED_60, dict.modeTimed60],
-              ] as const
-            ).map(([m, label]) => (
+          <div className="nav-options-row">
+            <div className="mode-group" aria-label={dict.modeLabel}>
+              <span className="mode-label">{dict.modeLabel}:</span>
+              {(
+                [
+                  [WorkoutMode.UNLIMITED, dict.modeUnlimited],
+                  [WorkoutMode.TIMED_30, dict.modeTimed30],
+                  [WorkoutMode.TIMED_60, dict.modeTimed60],
+                ] as const
+              ).map(([m, label]) => (
+                <button
+                  key={m}
+                  type="button"
+                  className={`chip-btn ${mode === m ? 'active' : ''}`}
+                  disabled={source !== null || pendingVideoFile !== null}
+                  onClick={() => controller.setMode(m)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <div className="mode-group" aria-label={dict.cameraFacingLabel}>
+              <span className="mode-label">{dict.cameraFacingLabel}:</span>
               <button
-                key={m}
                 type="button"
-                className={`chip-btn ${mode === m ? 'active' : ''}`}
-                disabled={source !== null || pendingVideoFile !== null}
-                onClick={() => controller.setMode(m)}
+                className={`chip-btn ${cameraFacing === 'user' ? 'active' : ''}`}
+                disabled={pendingVideoFile !== null || cameraReacquiring}
+                aria-pressed={cameraFacing === 'user'}
+                onClick={() => setCameraFacing('user')}
               >
-                {label}
+                {dict.cameraFront}
               </button>
-            ))}
+              <button
+                type="button"
+                className={`chip-btn ${cameraFacing === 'environment' ? 'active' : ''}`}
+                disabled={pendingVideoFile !== null || cameraReacquiring}
+                aria-pressed={cameraFacing === 'environment'}
+                onClick={() => setCameraFacing('environment')}
+              >
+                {dict.cameraRear}
+              </button>
+            </div>
           </div>
         )}
       </nav>
 
+      {pwaUpdateReady && source === null && pendingVideoFile === null && (
+        <div className="notice-banner pwa-update-banner" role="status">
+          <span>{dict.pwaUpdateReady}</span>
+          <button
+            type="button"
+            className="chip-btn active"
+            onClick={() => void pwaCtrlRef.current?.applyUpdate()}
+          >
+            {dict.pwaUpdateBtn}
+          </button>
+        </div>
+      )}
       {toast && (
         <div className="notice-banner" role="status">
           {toast}
         </div>
       )}
-      {visibilityPaused && source === 'webcam' && (
+      {cameraStreamReleased && source === 'webcam' && !cameraError && (
+        <div className="notice-banner cyan" role="status">
+          {dict.cameraReleasedBackgroundNotice}
+        </div>
+      )}
+      {visibilityPaused && !cameraStreamReleased && source === 'webcam' && (
         <div className="notice-banner cyan" role="status">
           {dict.cameraPausedVisibility}
         </div>
@@ -670,7 +831,11 @@ export default function App() {
       ) : (
         <main className="workout-grid">
           <section className="stage-card" aria-label={dict.heroTitle}>
-            <div className="stage-viewport">
+            <div
+              className={`stage-viewport ${
+                !source && !pendingVideoFile ? 'is-empty' : `is-live aspect-${videoAspect}`
+              }`}
+            >
               {pendingVideoFile && (
                 <UploadedVideoStage
                   file={pendingVideoFile}
@@ -687,21 +852,32 @@ export default function App() {
 
               {!pendingVideoFile && source === 'webcam' && (
                 <PoseStageCanvas
+                  key={stageBootKey}
                   source="webcam"
                   videoFileUrl={null}
                   manualPaused={manualPaused}
                   frameEpoch={frameEpoch}
+                  cameraFacing={cameraFacing}
+                  backgroundReleaseToken={backgroundReleaseToken}
+                  reacquireToken={reacquireToken}
                   onModelStatus={handleModelStatus}
                   onCameraError={handleCameraError}
                   onPoseFrame={handlePoseFrame}
+                  onVideoAspectChange={handleVideoAspectChange}
+                  onCameraStreamReady={handleCameraStreamReady}
+                  onCameraReacquiringChange={handleCameraReacquiringChange}
                 />
               )}
 
-              {!pendingVideoFile && source === 'webcam' && !cameraError && (
+              {!pendingVideoFile && source === 'webcam' && !cameraError && !cameraStreamReleased && (
                 <div className="stage-top-badges">
                   <span className={`phase-badge ${phaseBadgeTone}`}>
                     <span className="phase-dot" aria-hidden="true" />
-                    {modelLoading ? dict.loadingModel : dict.phases[phase]}
+                    {modelLoading
+                      ? dict.loadingModel
+                      : cameraReacquiring
+                        ? dict.cameraReacquiring
+                        : dict.phases[phase]}
                   </span>
                   {delegate !== 'NONE' && (
                     <span className="phase-badge tabular">
@@ -709,6 +885,32 @@ export default function App() {
                       {telemetry.measuredFps > 0 ? ` · ${telemetry.measuredFps.toFixed(0)} fps` : ''}
                     </span>
                   )}
+                </div>
+              )}
+
+              {!pendingVideoFile && source === 'webcam' && !cameraError && cameraStreamReleased && (
+                <div className="stage-empty" role="status">
+                  <span className="status-tag">{dict.cameraFacingLabel}</span>
+                  <p>{cameraReacquiring ? dict.cameraReacquiring : dict.cameraReleasedBackgroundNotice}</p>
+                  <div className="stage-cta-row">
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      disabled={cameraReacquiring}
+                      onClick={handleTogglePause}
+                    >
+                      {cameraReacquiring ? dict.cameraReacquiring : dict.btnResume}
+                    </button>
+                    {attempts.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => void finishAndSave()}
+                      >
+                        {dict.btnFinish}
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -756,7 +958,7 @@ export default function App() {
                         {dict.btnFinish}
                       </button>
                     )}
-                    <button type="button" className="btn-primary" onClick={handleStartWebcam}>
+                    <button type="button" className="btn-primary" onClick={handleRetryCamera}>
                       {dict.btnRetryCamera}
                     </button>
                     <button type="button" className="btn-secondary" onClick={handleStopWithoutSave}>
@@ -852,6 +1054,20 @@ export default function App() {
                     >
                       {dict.btnReset}
                     </button>
+                    {source === 'webcam' && (
+                      <button
+                        type="button"
+                        className="btn-secondary span-2"
+                        aria-label={dict.cameraSwitchAria}
+                        disabled={cameraReacquiring || modelLoading}
+                        onClick={handleSwitchCameraFacing}
+                      >
+                        {dict.cameraFacingLabel}:{' '}
+                        {cameraFacing === 'user' ? dict.cameraFront : dict.cameraRear}
+                        {' → '}
+                        {cameraFacing === 'user' ? dict.cameraRear : dict.cameraFront}
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="btn-danger span-2"

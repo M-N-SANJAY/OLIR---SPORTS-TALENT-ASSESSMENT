@@ -187,6 +187,14 @@ export interface TranslationDictionary {
   videoAnalysisStatuses: Record<VideoAnalysisStatus, string>
   videoFailureExplanations: Record<Exclude<VideoFailureReason, null>, string>
   cameraPausedVisibility: string
+  cameraFacingLabel: string
+  cameraFront: string
+  cameraRear: string
+  cameraSwitchAria: string
+  cameraReleasedBackgroundNotice: string
+  cameraReacquiring: string
+  pwaUpdateReady: string
+  pwaUpdateBtn: string
   outcomes: {
     ACCEPTED_REP: string
     REJECTED_REP: string

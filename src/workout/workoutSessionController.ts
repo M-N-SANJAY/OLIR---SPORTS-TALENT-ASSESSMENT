@@ -62,6 +62,7 @@ export interface WorkoutViewState<
   manualPaused: boolean
   visibilityPaused: boolean
   cameraError: CameraErrorCode | null
+  cameraStreamReleased: boolean
   phase: TPhase
   isCalibrated: boolean
   calibrationProgress: number
@@ -144,6 +145,7 @@ export class WorkoutSessionController<
   private manualPaused: boolean
   private visibilityPaused: boolean
   private cameraError: CameraErrorCode | null
+  private cameraStreamReleased: boolean
   private telemetry: RuntimeTelemetry
   private lastStep: ExerciseEngineStep<TMeasurement, TAttempt, TBaseline, TPhase> | null
   private cachedAttempts: TAttempt[]
@@ -202,6 +204,7 @@ export class WorkoutSessionController<
     this.manualPaused = false
     this.visibilityPaused = false
     this.cameraError = null
+    this.cameraStreamReleased = false
     this.telemetry = EMPTY_TELEMETRY
     this.lastStep = null
     this.cachedAttempts = []
@@ -290,6 +293,7 @@ export class WorkoutSessionController<
       manualPaused: this.manualPaused,
       visibilityPaused: this.visibilityPaused,
       cameraError: this.cameraError,
+      cameraStreamReleased: this.cameraStreamReleased,
       phase: step?.phase ?? this.engine.getPhase(),
       isCalibrated: this.engine.isCalibrated(),
       calibrationProgress: step?.calibrationProgress ?? 0,
@@ -419,6 +423,7 @@ export class WorkoutSessionController<
     this.mode = mode
     this.source = source
     this.cameraError = null
+    this.cameraStreamReleased = false
     this.finishing = false
     this.resetAttemptInternal(nowWallMs)
     this.lifecycle = 'calibrating'
@@ -502,6 +507,50 @@ export class WorkoutSessionController<
     } else {
       this.lifecycle = 'calibrating'
       this.lastTickPerfMs = null
+    }
+    this.emit(true, nowPerfMs)
+  }
+
+  /**
+   * Suspends an active webcam session when the page enters background on Android
+   * or desktop: pauses tracking, preserves counts/elapsed time, persists a draft
+   * checkpoint, and marks the camera stream intentionally released so UI can
+   * offer a user-initiated Resume without emitting a false CAMERA_DISCONNECTED.
+   */
+  suspendForBackground(nowWallMs: number, nowPerfMs: number): void {
+    if (this.source !== 'webcam' || this.finishing) return
+    if (!this.manualPaused) {
+      this.pauseSession('visibility', nowWallMs, nowPerfMs)
+    } else {
+      this.visibilityPaused = true
+      this.tabHiddenCount += 1
+      this.frameEpoch += 1
+      this.persistDraftCheckpoint(nowWallMs)
+    }
+    this.cameraStreamReleased = true
+    this.emit(true, nowPerfMs)
+  }
+
+  /**
+   * Marks a previously background-released or errored webcam stream reacquired
+   * after an explicit user action, clearing any prior error and resuming the
+   * paused session while keeping all counts and active elapsed time intact.
+   */
+  notifyCameraReacquiredAndResume(nowPerfMs: number): void {
+    if (this.source !== 'webcam' || this.finishing) return
+    this.cameraStreamReleased = false
+    this.cameraError = null
+    if (this.manualPaused) {
+      this.resumeSession(nowPerfMs)
+      return
+    }
+    if (this.pauseStartedPerfMs !== null) {
+      this.pausedTotalMs += Math.max(0, nowPerfMs - this.pauseStartedPerfMs)
+      this.pauseStartedPerfMs = null
+    }
+    this.lifecycle = this.engine.isCalibrated() ? 'active' : 'calibrating'
+    if (this.engine.isCalibrated()) {
+      this.lastTickPerfMs = nowPerfMs
     }
     this.emit(true, nowPerfMs)
   }
@@ -703,6 +752,7 @@ export class WorkoutSessionController<
     this.source = null
     this.lifecycle = 'idle'
     this.cameraError = null
+    this.cameraStreamReleased = false
     this.manualPaused = false
     this.visibilityPaused = false
     this.engine.resetAll()
@@ -737,6 +787,7 @@ export class WorkoutSessionController<
     this.frameEpoch += 1
     this.source = null
     this.cameraError = null
+    this.cameraStreamReleased = false
     this.lifecycle = 'idle'
     this.manualPaused = false
     this.visibilityPaused = false

@@ -273,6 +273,15 @@ export const en: TranslationDictionary = {
       'The browser could not decode video frames from this file (for example, an unsupported codec such as HEVC/H.265). Re-export as standard H.264 MP4 or WebM and try again.',
   },
   cameraPausedVisibility: 'Workout paused automatically because this tab lost focus.',
+  cameraFacingLabel: 'Camera',
+  cameraFront: 'Front',
+  cameraRear: 'Rear',
+  cameraSwitchAria: 'Switch between front and rear camera',
+  cameraReleasedBackgroundNotice:
+    'Camera was released while in the background. Your count and time are saved — tap Resume to reopen the camera.',
+  cameraReacquiring: 'Reopening camera…',
+  pwaUpdateReady: 'A newer version of OLIR is ready.',
+  pwaUpdateBtn: 'Update App',
   outcomes: {
     ACCEPTED_REP: 'Accepted',
     REJECTED_REP: 'Rejected',

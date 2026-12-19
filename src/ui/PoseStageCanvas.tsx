@@ -1,4 +1,9 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import {
+  CameraLifecycleController,
+  shouldMirrorPreview,
+  type CameraFacingMode,
+} from '../cv/cameraLifecycle'
 import { MediaPipePoseProvider } from '../cv/poseProvider'
 import {
   SquatPhase,
@@ -18,6 +23,9 @@ interface PoseStageCanvasProps {
   videoFileUrl: string | null
   manualPaused: boolean
   frameEpoch: number
+  cameraFacing?: CameraFacingMode
+  backgroundReleaseToken?: number
+  reacquireToken?: number
   onModelStatus: (loading: boolean, delegate: 'GPU' | 'CPU' | 'NONE') => void
   onCameraError: (code: CameraErrorCode | null) => void
   onPoseFrame: (
@@ -26,14 +34,10 @@ interface PoseStageCanvasProps {
     telemetry: RuntimeTelemetry,
   ) => SquatStepResult | null
   onLocalVideoEnded?: () => void
-}
-
-function mapMediaError(err: unknown): CameraErrorCode {
-  const name = err instanceof Error ? err.name : ''
-  if (name === 'NotAllowedError' || name === 'PermissionDeniedError') return 'PERMISSION_DENIED'
-  if (name === 'NotReadableError' || name === 'TrackStartError') return 'CAMERA_IN_USE'
-  if (name === 'NotFoundError' || name === 'DevicesNotFoundError') return 'NO_CAMERA_FOUND'
-  return 'UNKNOWN'
+  onPreviewMirrorChange?: (mirrored: boolean) => void
+  onVideoAspectChange?: (aspect: 'portrait' | 'landscape') => void
+  onCameraStreamReady?: () => void
+  onCameraReacquiringChange?: (reacquiring: boolean) => void
 }
 
 function drawOverlay(
@@ -112,23 +116,59 @@ export function PoseStageCanvas({
   videoFileUrl,
   manualPaused,
   frameEpoch,
+  cameraFacing = 'user',
+  backgroundReleaseToken = 0,
+  reacquireToken = 0,
   onModelStatus,
   onCameraError,
   onPoseFrame,
   onLocalVideoEnded,
+  onPreviewMirrorChange,
+  onVideoAspectChange,
+  onCameraStreamReady,
+  onCameraReacquiringChange,
 }: PoseStageCanvasProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const providerRef = useRef<MediaPipePoseProvider | null>(null)
+  const cameraCtrlRef = useRef<CameraLifecycleController | null>(null)
+  const loopControlsRef = useRef<{
+    startLoop: () => void
+    stopLoop: () => void
+    clearCanvas: () => void
+  } | null>(null)
+
   const manualPausedRef = useRef(manualPaused)
   const frameEpochRef = useRef(frameEpoch)
+  const cameraFacingRef = useRef<CameraFacingMode>(cameraFacing)
   const lastVideoTimeRef = useRef(-1)
   const lastEpochSeenRef = useRef(frameEpoch)
+  const lastReportedAspectRef = useRef<'portrait' | 'landscape' | null>(null)
+  const lastFacingRef = useRef<CameraFacingMode>(cameraFacing)
+  const lastReleaseTokenRef = useRef(backgroundReleaseToken)
+  const lastReacquireTokenRef = useRef(reacquireToken)
+  const mountedBootReadyRef = useRef(false)
+
+  const [streamMirror, setStreamMirror] = useState<{
+    facing: CameraFacingMode
+    mirrored: boolean
+  } | null>(null)
+  const mirrored =
+    source !== 'webcam'
+      ? false
+      : streamMirror && streamMirror.facing === cameraFacing
+        ? streamMirror.mirrored
+        : shouldMirrorPreview(source, cameraFacing)
+
   const callbacksRef = useRef({
     onModelStatus,
     onCameraError,
     onPoseFrame,
     onLocalVideoEnded,
+    onPreviewMirrorChange,
+    onVideoAspectChange,
+    onCameraStreamReady,
+    onCameraReacquiringChange,
   })
 
   useEffect(() => {
@@ -136,13 +176,30 @@ export function PoseStageCanvas({
   }, [manualPaused])
 
   useEffect(() => {
+    cameraFacingRef.current = cameraFacing
+  }, [cameraFacing])
+
+  useEffect(() => {
     callbacksRef.current = {
       onModelStatus,
       onCameraError,
       onPoseFrame,
       onLocalVideoEnded,
+      onPreviewMirrorChange,
+      onVideoAspectChange,
+      onCameraStreamReady,
+      onCameraReacquiringChange,
     }
-  }, [onModelStatus, onCameraError, onPoseFrame, onLocalVideoEnded])
+  }, [
+    onModelStatus,
+    onCameraError,
+    onPoseFrame,
+    onLocalVideoEnded,
+    onPreviewMirrorChange,
+    onVideoAspectChange,
+    onCameraStreamReady,
+    onCameraReacquiringChange,
+  ])
 
   // Synchronize canvas & deduplication cache on any epoch transition (Restart Count,
   // Recalibrate, Pause, Resume) WITHOUT tearing down the active webcam stream.
@@ -181,12 +238,26 @@ export function PoseStageCanvas({
     if (!videoEl || !canvasEl) return
 
     let cancelled = false
-    let activeStream: MediaStream | null = null
     let rafId: number | null = null
     let rvfcId: number | null = null
+    let loopActive = false
     lastVideoTimeRef.current = -1
+    lastReportedAspectRef.current = null
+    mountedBootReadyRef.current = false
+
+    const cameraCtrl = new CameraLifecycleController({
+      initialFacing: cameraFacingRef.current,
+      onUnexpectedDisconnect: (code) => {
+        if (!cancelled) {
+          stopLoop()
+          callbacksRef.current.onCameraError(code)
+        }
+      },
+    })
+    cameraCtrlRef.current = cameraCtrl
 
     const stopLoop = () => {
+      loopActive = false
       if (rafId !== null) {
         cancelAnimationFrame(rafId)
         rafId = null
@@ -201,20 +272,132 @@ export function PoseStageCanvas({
       }
     }
 
+    const clearCanvas = () => {
+      const ctx = canvasEl.getContext('2d')
+      if (ctx) ctx.clearRect(0, 0, canvasEl.width, canvasEl.height)
+    }
+
+    const scheduleNext = () => {
+      if (cancelled || !loopActive) return
+      if ('requestVideoFrameCallback' in videoEl) {
+        rvfcId = (
+          videoEl as HTMLVideoElement & {
+            requestVideoFrameCallback: (cb: () => void) => number
+          }
+        ).requestVideoFrameCallback(processFrame)
+      } else {
+        rafId = requestAnimationFrame(processFrame)
+      }
+    }
+
+    const processFrame = () => {
+      if (cancelled || !loopActive) return
+      const v = videoRef.current
+      const c = canvasRef.current
+      const provider = providerRef.current
+      if (!v || !c || !provider || v.readyState < 2 || v.videoWidth === 0 || v.videoHeight === 0) {
+        scheduleNext()
+        return
+      }
+
+      const nextAspect: 'portrait' | 'landscape' =
+        v.videoHeight > v.videoWidth ? 'portrait' : 'landscape'
+      if (nextAspect !== lastReportedAspectRef.current) {
+        lastReportedAspectRef.current = nextAspect
+        callbacksRef.current.onVideoAspectChange?.(nextAspect)
+      }
+
+      if (manualPausedRef.current || v.paused || v.ended) {
+        scheduleNext()
+        return
+      }
+
+      // Strict frame deduplication: avoid running inference twice on the same webcam frame.
+      if (v.currentTime === lastVideoTimeRef.current) {
+        scheduleNext()
+        return
+      }
+      lastVideoTimeRef.current = v.currentTime
+
+      if (c.width !== v.videoWidth || c.height !== v.videoHeight) {
+        c.width = v.videoWidth
+        c.height = v.videoHeight
+      }
+
+      const epochAtStart = frameEpochRef.current
+      const nowMs = performance.now()
+      const frameTimestampMs = source === 'local_video' ? v.currentTime * 1000 : nowMs
+
+      let detection
+      try {
+        detection = provider.detectFrame(v, frameTimestampMs)
+      } catch {
+        scheduleNext()
+        return
+      }
+
+      // Discard stale detection if Restart Count, Pause, or unmount happened mid-inference.
+      if (cancelled || epochAtStart !== frameEpochRef.current || manualPausedRef.current) {
+        scheduleNext()
+        return
+      }
+
+      const poseInput: PoseFrameInput = {
+        timestampMs: frameTimestampMs,
+        landmarks: detection.allPosesLandmarks[0] ?? [],
+        worldLandmarks: detection.allPosesWorldLandmarks[0],
+        allPosesLandmarks: detection.allPosesLandmarks,
+        frameLuma: detection.frameLuma,
+        frameWidth: v.videoWidth,
+        frameHeight: v.videoHeight,
+      }
+
+      const step = callbacksRef.current.onPoseFrame(
+        poseInput,
+        epochAtStart,
+        provider.getTelemetry(),
+      )
+      if (!step) {
+        scheduleNext()
+        return
+      }
+
+      const ctx = c.getContext('2d')
+      if (ctx) {
+        const chosenLandmarks =
+          step.readiness.primaryPoseIndex >= 0
+            ? detection.allPosesLandmarks[step.readiness.primaryPoseIndex]
+            : undefined
+        drawOverlay(
+          ctx,
+          c.width,
+          c.height,
+          chosenLandmarks,
+          step.phase,
+          step.romProgress,
+          step.activeLeg,
+        )
+      }
+
+      scheduleNext()
+    }
+
+    const startLoop = () => {
+      if (cancelled) return
+      stopLoop()
+      loopActive = true
+      scheduleNext()
+    }
+
+    loopControlsRef.current = { startLoop, stopLoop, clearCanvas }
+
     const cleanupMedia = () => {
       stopLoop()
-      if (activeStream) {
-        for (const track of activeStream.getTracks()) {
-          track.onended = null
-          track.stop()
-        }
-        activeStream = null
-      }
+      cameraCtrl.stop()
       videoEl.pause()
       videoEl.srcObject = null
       videoEl.removeAttribute('src')
-      const ctx = canvasEl.getContext('2d')
-      if (ctx) ctx.clearRect(0, 0, canvasEl.width, canvasEl.height)
+      clearCanvas()
     }
 
     const handleVideoEnded = () => {
@@ -246,53 +429,21 @@ export function PoseStageCanvas({
 
       if (cancelled) return
       callbacksRef.current.onModelStatus(false, delegate)
+      mountedBootReadyRef.current = true
 
       if (source === 'webcam') {
-        if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
-          callbacksRef.current.onCameraError('INSECURE_CONTEXT')
+        const res = await cameraCtrl.acquire(cameraFacingRef.current)
+        if (cancelled || res.cancelled) return
+        if (!res.ok || !res.stream) {
+          callbacksRef.current.onCameraError(res.errorCode ?? 'UNKNOWN')
           return
         }
 
-        try {
-          activeStream = await navigator.mediaDevices.getUserMedia({
-            video: {
-              width: { ideal: 640 },
-              height: { ideal: 480 },
-              frameRate: { ideal: 30, max: 30 },
-              facingMode: 'user',
-            },
-            audio: false,
-          })
-        } catch (err) {
-          if (err instanceof Error && err.name === 'OverconstrainedError') {
-            try {
-              activeStream = await navigator.mediaDevices.getUserMedia({
-                video: { facingMode: 'user' },
-                audio: false,
-              })
-            } catch (retryErr) {
-              if (!cancelled) callbacksRef.current.onCameraError(mapMediaError(retryErr))
-              return
-            }
-          } else {
-            if (!cancelled) callbacksRef.current.onCameraError(mapMediaError(err))
-            return
-          }
-        }
-
-        if (cancelled) {
-          for (const t of activeStream.getTracks()) t.stop()
-          return
-        }
-
-        const primaryTrack = activeStream.getVideoTracks()[0]
-        if (primaryTrack) {
-          primaryTrack.onended = () => {
-            if (!cancelled) callbacksRef.current.onCameraError('CAMERA_DISCONNECTED')
-          }
-        }
-        videoEl!.srcObject = activeStream
+        setStreamMirror({ facing: cameraFacingRef.current, mirrored: res.mirrored })
+        callbacksRef.current.onPreviewMirrorChange?.(res.mirrored)
+        videoEl!.srcObject = res.stream as MediaStream
       } else if (source === 'local_video' && videoFileUrl) {
+        callbacksRef.current.onPreviewMirrorChange?.(false)
         videoEl!.src = videoFileUrl
         videoEl!.addEventListener('ended', handleVideoEnded)
       } else {
@@ -306,114 +457,158 @@ export function PoseStageCanvas({
         return
       }
 
-      const scheduleNext = () => {
-        if (cancelled) return
-        if ('requestVideoFrameCallback' in videoEl!) {
-          rvfcId = (
-            videoEl as HTMLVideoElement & {
-              requestVideoFrameCallback: (cb: () => void) => number
-            }
-          ).requestVideoFrameCallback(processFrame)
-        } else {
-          rafId = requestAnimationFrame(processFrame)
-        }
+      if (cancelled) return
+      if (source === 'webcam') {
+        callbacksRef.current.onCameraStreamReady?.()
       }
-
-      const processFrame = () => {
-        if (cancelled) return
-        const v = videoRef.current
-        const c = canvasRef.current
-        if (!v || !c || v.readyState < 2 || v.videoWidth === 0 || v.videoHeight === 0) {
-          scheduleNext()
-          return
-        }
-
-        if (manualPausedRef.current || v.paused || v.ended) {
-          scheduleNext()
-          return
-        }
-
-        // Strict frame deduplication: avoid running inference twice on the same webcam frame.
-        if (v.currentTime === lastVideoTimeRef.current) {
-          scheduleNext()
-          return
-        }
-        lastVideoTimeRef.current = v.currentTime
-
-        if (c.width !== v.videoWidth || c.height !== v.videoHeight) {
-          c.width = v.videoWidth
-          c.height = v.videoHeight
-        }
-
-        const epochAtStart = frameEpochRef.current
-        const nowMs = performance.now()
-        const frameTimestampMs = source === 'local_video' ? v.currentTime * 1000 : nowMs
-
-        let detection
-        try {
-          detection = provider.detectFrame(v, frameTimestampMs)
-        } catch {
-          scheduleNext()
-          return
-        }
-
-        // Discard stale detection if Restart Count, Pause, or unmount happened mid-inference.
-        if (cancelled || epochAtStart !== frameEpochRef.current || manualPausedRef.current) {
-          scheduleNext()
-          return
-        }
-
-        const poseInput: PoseFrameInput = {
-          timestampMs: frameTimestampMs,
-          landmarks: detection.allPosesLandmarks[0] ?? [],
-          worldLandmarks: detection.allPosesWorldLandmarks[0],
-          allPosesLandmarks: detection.allPosesLandmarks,
-          frameLuma: detection.frameLuma,
-          frameWidth: v.videoWidth,
-          frameHeight: v.videoHeight,
-        }
-
-        const step = callbacksRef.current.onPoseFrame(
-          poseInput,
-          epochAtStart,
-          provider.getTelemetry(),
-        )
-        if (!step) {
-          scheduleNext()
-          return
-        }
-
-        const ctx = c.getContext('2d')
-        if (ctx) {
-          const chosenLandmarks =
-            step.readiness.primaryPoseIndex >= 0
-              ? detection.allPosesLandmarks[step.readiness.primaryPoseIndex]
-              : undefined
-          drawOverlay(
-            ctx,
-            c.width,
-            c.height,
-            chosenLandmarks,
-            step.phase,
-            step.romProgress,
-            step.activeLeg,
-          )
-        }
-
-        scheduleNext()
-      }
-
-      scheduleNext()
+      startLoop()
     }
 
     void boot()
 
     return () => {
       cancelled = true
+      mountedBootReadyRef.current = false
+      loopControlsRef.current = null
+      cameraCtrlRef.current = null
       videoEl.removeEventListener('ended', handleVideoEnded)
       cleanupMedia()
     }
   }, [source, videoFileUrl])
+
+  // Intentional background track release (never emits false CAMERA_DISCONNECTED).
+  useEffect(() => {
+    if (backgroundReleaseToken === lastReleaseTokenRef.current) return
+    lastReleaseTokenRef.current = backgroundReleaseToken
+    if (source !== 'webcam') return
+
+    loopControlsRef.current?.stopLoop()
+    cameraCtrlRef.current?.releaseForBackground()
+    const v = videoRef.current
+    if (v) {
+      v.pause()
+      v.srcObject = null
+    }
+    lastVideoTimeRef.current = -1
+    loopControlsRef.current?.clearCanvas()
+    callbacksRef.current.onCameraReacquiringChange?.(false)
+  }, [backgroundReleaseToken, source])
+
+  // Explicit user-initiated Resume / Retry camera reacquisition.
+  useEffect(() => {
+    if (reacquireToken === lastReacquireTokenRef.current) return
+    lastReacquireTokenRef.current = reacquireToken
+    if (source !== 'webcam' || !mountedBootReadyRef.current) return
+    const ctrl = cameraCtrlRef.current
+    const v = videoRef.current
+    const loops = loopControlsRef.current
+    if (!ctrl || !v || !loops) return
+
+    let aborted = false
+    const tokenAtStart = backgroundReleaseToken
+    callbacksRef.current.onCameraReacquiringChange?.(true)
+    loops.stopLoop()
+    loops.clearCanvas()
+    lastVideoTimeRef.current = -1
+    providerRef.current?.startNewStream()
+
+    void (async () => {
+      const res = await ctrl.reacquireFromUserResume()
+      if (aborted || res.cancelled || lastReleaseTokenRef.current !== tokenAtStart) {
+        callbacksRef.current.onCameraReacquiringChange?.(false)
+        return
+      }
+      if (!res.ok || !res.stream) {
+        callbacksRef.current.onCameraReacquiringChange?.(false)
+        callbacksRef.current.onCameraError(res.errorCode ?? 'UNKNOWN')
+        return
+      }
+
+      setStreamMirror({ facing: cameraFacingRef.current, mirrored: res.mirrored })
+      callbacksRef.current.onPreviewMirrorChange?.(res.mirrored)
+      v.srcObject = res.stream as MediaStream
+
+      try {
+        await v.play()
+      } catch {
+        callbacksRef.current.onCameraReacquiringChange?.(false)
+        if (!aborted) callbacksRef.current.onCameraError('UNKNOWN')
+        return
+      }
+
+      if (aborted || lastReleaseTokenRef.current !== tokenAtStart) {
+        callbacksRef.current.onCameraReacquiringChange?.(false)
+        return
+      }
+      callbacksRef.current.onCameraReacquiringChange?.(false)
+      callbacksRef.current.onCameraStreamReady?.()
+      loops.startLoop()
+    })()
+
+    return () => {
+      aborted = true
+    }
+  }, [reacquireToken, source, backgroundReleaseToken])
+
+  // Switch front <-> rear camera without reloading MediaPipe WASM/model.
+  useEffect(() => {
+    if (cameraFacing === lastFacingRef.current) return
+    lastFacingRef.current = cameraFacing
+    if (source !== 'webcam') {
+      callbacksRef.current.onPreviewMirrorChange?.(false)
+      return
+    }
+    const ctrl = cameraCtrlRef.current
+    const v = videoRef.current
+    const loops = loopControlsRef.current
+    if (!ctrl || !v || !loops || !mountedBootReadyRef.current) return
+
+    let aborted = false
+    const previousState = ctrl.getState()
+    if (previousState === 'released_background' || previousState === 'idle') {
+      void ctrl.switchFacing(cameraFacing)
+      callbacksRef.current.onPreviewMirrorChange?.(shouldMirrorPreview('webcam', cameraFacing))
+      return
+    }
+
+    callbacksRef.current.onCameraReacquiringChange?.(true)
+    loops.stopLoop()
+    loops.clearCanvas()
+    lastVideoTimeRef.current = -1
+    providerRef.current?.startNewStream()
+
+    void (async () => {
+      const res = await ctrl.switchFacing(cameraFacing)
+      if (!res || aborted || res.cancelled) {
+        callbacksRef.current.onCameraReacquiringChange?.(false)
+        return
+      }
+      if (!res.ok || !res.stream) {
+        callbacksRef.current.onCameraReacquiringChange?.(false)
+        callbacksRef.current.onCameraError(res.errorCode ?? 'UNKNOWN')
+        return
+      }
+
+      setStreamMirror({ facing: cameraFacing, mirrored: res.mirrored })
+      callbacksRef.current.onPreviewMirrorChange?.(res.mirrored)
+      v.srcObject = res.stream as MediaStream
+      try {
+        await v.play()
+      } catch {
+        callbacksRef.current.onCameraReacquiringChange?.(false)
+        if (!aborted) callbacksRef.current.onCameraError('UNKNOWN')
+        return
+      }
+      if (aborted) return
+      callbacksRef.current.onCameraReacquiringChange?.(false)
+      callbacksRef.current.onCameraStreamReady?.()
+      loops.startLoop()
+    })()
+
+    return () => {
+      aborted = true
+    }
+  }, [cameraFacing, source])
 
   useEffect(() => {
     return () => {
@@ -421,8 +616,6 @@ export function PoseStageCanvas({
       providerRef.current = null
     }
   }, [])
-
-  const mirrored = source === 'webcam'
 
   return (
     <>
