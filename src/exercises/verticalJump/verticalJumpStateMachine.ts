@@ -289,6 +289,11 @@ export class VerticalJumpStateMachine {
   private activeCycle: ActiveJumpCycle | null = null
   private trackingPausedReason: PauseReason | null = null
   private pausedAtMs: number | null = null
+  private pausedOnsetPose: CompactPoseJoint[] | null = null
+  private pausedOnsetReason: PauseReason | null = null
+  private confirmedViewpoint: ViewpointKind | null = null
+  private frontalDwellFrames = 0
+  private nonFrontalRecoveryFrames = 0
   private awaitingStandingReArm = false
   private standingReArmCount = 0
   private cooldownUntilMs = Number.NEGATIVE_INFINITY
@@ -342,6 +347,11 @@ export class VerticalJumpStateMachine {
     this.activeCycle = null
     this.trackingPausedReason = null
     this.pausedAtMs = null
+    this.pausedOnsetPose = null
+    this.pausedOnsetReason = null
+    this.confirmedViewpoint = null
+    this.frontalDwellFrames = 0
+    this.nonFrontalRecoveryFrames = 0
     this.awaitingStandingReArm = false
     this.standingReArmCount = 0
     this.cooldownUntilMs = Number.NEGATIVE_INFINITY
@@ -363,6 +373,11 @@ export class VerticalJumpStateMachine {
     this.activeCycle = null
     this.trackingPausedReason = null
     this.pausedAtMs = null
+    this.pausedOnsetPose = null
+    this.pausedOnsetReason = null
+    this.confirmedViewpoint = null
+    this.frontalDwellFrames = 0
+    this.nonFrontalRecoveryFrames = 0
     this.awaitingStandingReArm = false
     this.standingReArmCount = 0
     this.lastFeatures = null
@@ -388,6 +403,8 @@ export class VerticalJumpStateMachine {
     }
     this.trackingPausedReason = null
     this.pausedAtMs = null
+    this.pausedOnsetPose = null
+    this.pausedOnsetReason = null
   }
 
   seedVerifiedBaseline(
@@ -404,6 +421,11 @@ export class VerticalJumpStateMachine {
     this.activeCycle = null
     this.trackingPausedReason = null
     this.pausedAtMs = null
+    this.pausedOnsetPose = null
+    this.pausedOnsetReason = null
+    this.confirmedViewpoint = baseline.viewpoint
+    this.frontalDwellFrames = 0
+    this.nonFrontalRecoveryFrames = 0
     this.awaitingStandingReArm = Boolean(options.awaitingStandingReArm)
     this.standingReArmCount = 0
     this.scoringStartTimestampMs = options.scoringStartTimestampMs ?? Number.NEGATIVE_INFINITY
@@ -465,16 +487,57 @@ export class VerticalJumpStateMachine {
     const prevFeatures = this.lastFeatures
     this.lastTimestampMs = frame.timestampMs
 
-    const detail = evaluateVerticalJumpReadinessDetailed(frame, this.protocol, {
+    const isActiveJump =
+      this.activeCycle !== null &&
+      (this.phase === VerticalJumpPhase.TAKEOFF_CANDIDATE ||
+        this.phase === VerticalJumpPhase.FLIGHT ||
+        this.phase === VerticalJumpPhase.LANDING_CANDIDATE ||
+        this.resumePhase === VerticalJumpPhase.TAKEOFF_CANDIDATE ||
+        this.resumePhase === VerticalJumpPhase.FLIGHT ||
+        this.resumePhase === VerticalJumpPhase.LANDING_CANDIDATE)
+
+    let detail = evaluateVerticalJumpReadinessDetailed(frame, this.protocol, {
       isCalibrated: this.baseline !== null,
+      baseline: this.baseline,
+      isActiveJump,
     })
-    const { readiness } = detail
-    const primaryIdx = readiness.primaryPoseIndex >= 0 ? readiness.primaryPoseIndex : 0
+    const primaryIdx = detail.readiness.primaryPoseIndex >= 0 ? detail.readiness.primaryPoseIndex : 0
     const activeLandmarks =
       frame.allPosesLandmarks && frame.allPosesLandmarks.length > 0
         ? frame.allPosesLandmarks[primaryIdx] ?? frame.landmarks
         : frame.landmarks
-    const features = this.extractor.update(frame, this.baseline, primaryIdx)
+    const rawFeatures = this.extractor.update(frame, this.baseline, primaryIdx, {
+      previousViewpoint: this.confirmedViewpoint,
+      isActiveJump,
+    })
+    let features = rawFeatures
+    if (this.baseline !== null) {
+      let effectiveViewpoint: ViewpointKind
+      if (frame.timestampMs < this.scoringStartTimestampMs) {
+        effectiveViewpoint = this.baseline.viewpoint
+        this.confirmedViewpoint = this.baseline.viewpoint
+        this.frontalDwellFrames = 0
+        this.nonFrontalRecoveryFrames = 0
+        this.trackingPausedReason = null
+        this.pausedAtMs = null
+        this.pausedOnsetPose = null
+        this.pausedOnsetReason = null
+        this.phase = VerticalJumpPhase.READY_STANDING
+      } else {
+        effectiveViewpoint = this.updatePostCalibrationViewpoint(rawFeatures.viewpoint)
+      }
+      features =
+        rawFeatures.viewpoint === effectiveViewpoint
+          ? rawFeatures
+          : { ...rawFeatures, viewpoint: effectiveViewpoint }
+      detail = evaluateVerticalJumpReadinessDetailed(frame, this.protocol, {
+        isCalibrated: true,
+        baseline: this.baseline,
+        isActiveJump,
+        classifiedViewpoint: effectiveViewpoint,
+      })
+    }
+    const { readiness } = detail
     this.lastLandmarks = activeLandmarks
 
     let event: VerticalJumpAttemptRecord | null = null
@@ -694,10 +757,54 @@ export class VerticalJumpStateMachine {
         frame.timestampMs,
         this.protocol.calibrationMaxTiltDeg,
       )
+      this.confirmedViewpoint = this.baseline.viewpoint
+      this.frontalDwellFrames = 0
+      this.nonFrontalRecoveryFrames = 0
       this.calibrationProgress = 1
       this.calibrationBuffer = []
       this.phase = VerticalJumpPhase.READY_STANDING
     }
+  }
+
+  private updatePostCalibrationViewpoint(rawViewpoint: ViewpointKind): ViewpointKind {
+    const current = this.confirmedViewpoint ?? this.baseline?.viewpoint ?? ViewpointKind.SIDE
+    if (rawViewpoint === ViewpointKind.UNKNOWN) {
+      return current
+    }
+
+    const confirmFrames = this.protocol.activeFrontalConfirmFrames ?? 3
+    const exitFrames = this.protocol.activeFrontalExitFrames ?? 2
+
+    if (current === ViewpointKind.FRONTAL) {
+      if (rawViewpoint === ViewpointKind.SIDE || rawViewpoint === ViewpointKind.DIAGONAL) {
+        this.nonFrontalRecoveryFrames += 1
+        this.frontalDwellFrames = 0
+        if (this.nonFrontalRecoveryFrames >= exitFrames) {
+          this.confirmedViewpoint = rawViewpoint
+          this.nonFrontalRecoveryFrames = 0
+          return rawViewpoint
+        }
+      } else {
+        this.nonFrontalRecoveryFrames = 0
+      }
+      return ViewpointKind.FRONTAL
+    }
+
+    if (rawViewpoint === ViewpointKind.FRONTAL) {
+      this.frontalDwellFrames += 1
+      this.nonFrontalRecoveryFrames = 0
+      if (this.frontalDwellFrames >= confirmFrames) {
+        this.confirmedViewpoint = ViewpointKind.FRONTAL
+        this.frontalDwellFrames = 0
+        return ViewpointKind.FRONTAL
+      }
+      return current
+    }
+
+    this.frontalDwellFrames = 0
+    this.nonFrontalRecoveryFrames = 0
+    this.confirmedViewpoint = rawViewpoint
+    return rawViewpoint
   }
 
   private pauseReasonForFrame(
@@ -717,7 +824,8 @@ export class VerticalJumpStateMachine {
       return 'OUT_OF_FRAME'
     }
     if (features.viewpoint === ViewpointKind.FRONTAL) {
-      return 'LOW_CONFIDENCE'
+      // Viewpoint suitability failure is NOT a landmark confidence failure.
+      return 'OUT_OF_FRAME'
     }
     if (features.confidence < this.protocol.pauseVisibility || !features.feetVisible) {
       return 'LOW_CONFIDENCE'
@@ -752,11 +860,17 @@ export class VerticalJumpStateMachine {
     this.lastBlockReason =
       features.viewpoint === ViewpointKind.FRONTAL ? 'FRONTAL_VIEW_UNSUITABLE' : null
 
+    if (frame.timestampMs < this.scoringStartTimestampMs) {
+      return null
+    }
+
     const pauseReason = this.pauseReasonForFrame(readiness, features)
     if (pauseReason !== null) {
       if (this.phase !== VerticalJumpPhase.PAUSED_UNCERTAIN) {
         this.resumePhase = this.phase
         this.pausedAtMs = frame.timestampMs
+        this.pausedOnsetPose = landmarks.length > 0 ? extractCompactPose(landmarks) : null
+        this.pausedOnsetReason = pauseReason
         this.phase = VerticalJumpPhase.PAUSED_UNCERTAIN
       }
       this.trackingPausedReason = pauseReason
@@ -767,17 +881,18 @@ export class VerticalJumpStateMachine {
         if (pausedDuration > budget) {
           this.activeCycle.faultTimestampMs = this.pausedAtMs ?? frame.timestampMs
           this.activeCycle.trackingLossEndTimestampMs = frame.timestampMs
-          this.activeCycle.faultPose =
-            this.lastLandmarks.length > 0 ? extractCompactPose(this.lastLandmarks) : null
+          this.activeCycle.faultPose = this.pausedOnsetPose
           const event = this.emitAttempt(
             this.activeCycle,
             RepOutcome.UNSCORED_TRACKING_LOSS,
             VerticalJumpReasonCode.TRACKING_LOSS_ABORT,
             frame.timestampMs,
-            pauseReason,
+            this.pausedOnsetReason ?? pauseReason,
           )
           this.activeCycle = null
           this.resumePhase = VerticalJumpPhase.READY_STANDING
+          this.pausedOnsetPose = null
+          this.pausedOnsetReason = null
           this.awaitingStandingReArm = true
           this.standingReArmCount = 0
           return event
@@ -796,11 +911,9 @@ export class VerticalJumpStateMachine {
       }
       this.trackingPausedReason = null
       this.pausedAtMs = null
+      this.pausedOnsetPose = null
+      this.pausedOnsetReason = null
       this.phase = this.resumePhase
-    }
-
-    if (frame.timestampMs < this.scoringStartTimestampMs) {
-      return null
     }
 
     const lClear = features.rawLeftFootClearanceRatio ?? 0
@@ -834,6 +947,9 @@ export class VerticalJumpStateMachine {
     if (this.activeCycle) {
       this.activeCycle.confidenceSum += features.confidence
       this.activeCycle.confidenceCount += 1
+      if (features.viewpoint === ViewpointKind.DIAGONAL) {
+        this.activeCycle.viewpoint = ViewpointKind.DIAGONAL
+      }
       this.activeCycle.maxFootSpanDeltaRatio = Math.max(
         this.activeCycle.maxFootSpanDeltaRatio,
         footSpanDelta,
@@ -1664,6 +1780,15 @@ export class VerticalJumpStateMachine {
     const limitingFactors = scoredMeta?.limitingFactors ?? []
     const equalHeightAssumed = scoredMeta?.equalHeightAssumed ?? false
 
+    const apexTimestampMs =
+      cycle.takeoffTimestampMs !== null &&
+      !(
+        reasonCode === VerticalJumpReasonCode.TRACKING_LOSS_ABORT &&
+        cycle.landingTimestampMs === null
+      )
+        ? cycle.apexTimestampMs
+        : null
+
     const record: VerticalJumpAttemptRecord = {
       exerciseId: 'vertical_jump',
       seq,
@@ -1691,7 +1816,7 @@ export class VerticalJumpStateMachine {
         ? Math.round(cycle.landingSnapshot.hipAngleDeg * 10) / 10
         : null,
       takeoffTimestampMs: cycle.takeoffTimestampMs,
-      apexTimestampMs: cycle.takeoffTimestampMs !== null ? cycle.apexTimestampMs : null,
+      apexTimestampMs,
       landingTimestampMs: cycle.landingTimestampMs,
       bilateralTakeoff: cycle.bilateralTakeoff,
       takeoffStaggerMs: cycle.takeoffStaggerMs,
@@ -1705,7 +1830,7 @@ export class VerticalJumpStateMachine {
         attemptId: `vjump-${seq}-${Math.round(completionTsMs)}`,
         startTimestampMs: cycle.startTimestampMs,
         takeoffTimestampMs: cycle.takeoffTimestampMs,
-        apexTimestampMs: cycle.takeoffTimestampMs !== null ? cycle.apexTimestampMs : null,
+        apexTimestampMs,
         landingTimestampMs: cycle.landingTimestampMs,
         completionTimestampMs: completionTsMs,
         faultTimestampMs: cycle.faultTimestampMs,

@@ -3,6 +3,7 @@ import {
   BLAZEPOSE,
   type Point3D,
   type PoseFrameInput,
+  type ViewpointKind,
 } from '../types'
 import { DEFAULT_VERTICAL_JUMP_PROTOCOL } from './verticalJumpProtocol'
 import { classifyVerticalJumpViewpoint } from './verticalJumpReadiness'
@@ -79,6 +80,11 @@ interface VelocitySample {
   readonly comGroundRatio: number
 }
 
+export interface VerticalJumpFeatureOptions {
+  readonly previousViewpoint?: ViewpointKind | null
+  readonly isActiveJump?: boolean
+}
+
 /**
  * Independent causal feature extractor for vertical jump assessment.
  * Reuses the repository OneEuroFilter and computes aspect-corrected,
@@ -116,6 +122,7 @@ export class VerticalJumpFeatureExtractor {
     frame: PoseFrameInput,
     baseline: VerticalJumpBaseline | null,
     poseIndex = 0,
+    options: VerticalJumpFeatureOptions = {},
   ): VerticalJumpFeatures {
     const landmarks =
       frame.allPosesLandmarks && frame.allPosesLandmarks.length > 0
@@ -123,7 +130,10 @@ export class VerticalJumpFeatureExtractor {
         : frame.landmarks
 
     const aspectRatio = frameAspectRatio(frame)
-    const vpInfo = classifyVerticalJumpViewpoint(landmarks, aspectRatio, this.protocol)
+    const vpInfo = classifyVerticalJumpViewpoint(landmarks, aspectRatio, this.protocol, {
+      baseline,
+      previousViewpoint: options.previousViewpoint,
+    })
 
     const empty: VerticalJumpFeatures = {
       usable: false,
@@ -206,18 +216,22 @@ export class VerticalJumpFeatureExtractor {
 
     if (!ls || !rs || !lh || !rh || !lk || !rk || !la || !ra) return empty
 
+    const minHipVis = Math.min(visOf(lh), visOf(rh))
+    const minKneeVis = Math.min(visOf(lk), visOf(rk))
+    const minFootVis = Math.min(visOf(la), visOf(ra))
+    const minLowerVis = Math.min(minHipVis, minKneeVis, minFootVis)
+
     const leftVis = Math.min(visOf(ls), visOf(lh), visOf(lk), visOf(la))
     const rightVis = Math.min(visOf(rs), visOf(rh), visOf(rk), visOf(ra))
-    const minFootVis = Math.min(visOf(la), visOf(ra))
-    const coreConfidence = Math.max(leftVis, rightVis)
-    const confidence = Math.min(coreConfidence, Math.max(minFootVis, 0.01))
+    const upperCoreConfidence = Math.max(leftVis, rightVis)
+
     const bothFeetConfident =
       minFootVis >= this.protocol.minFootVisibility &&
-      Math.min(visOf(lk), visOf(rk)) >= this.protocol.minFootVisibility
-    const feetVisible = Math.min(visOf(la), visOf(ra)) >= this.protocol.pauseVisibility
-
-    const usable =
-      coreConfidence >= this.protocol.pauseVisibility && feetVisible
+      minKneeVis >= this.protocol.minFootVisibility
+    const feetVisible =
+      minFootVis >= this.protocol.pauseVisibility &&
+      minKneeVis >= this.protocol.pauseVisibility &&
+      minHipVis >= this.protocol.pauseVisibility
 
     const footVisThresh = this.protocol.minFootVisibility * 0.85
     const lHeelOk = Boolean(lHeel && visOf(lHeel) >= footVisThresh)
@@ -225,8 +239,10 @@ export class VerticalJumpFeatureExtractor {
     const lToeOk = Boolean(lToe && visOf(lToe) >= footVisThresh)
     const rToeOk = Boolean(rToe && visOf(rToe) >= footVisThresh)
     const hasFootLandmarks = (lHeelOk && lToeOk) || (rHeelOk && rToeOk)
+    const eachFootSupported =
+      landmarks.length < 33 || ((lHeelOk || lToeOk) && (rHeelOk || rToeOk))
 
-    const shoulderMid = midpoint(ls, rs)
+    const rawShoulderMid = midpoint(ls, rs)
     const hipMid = midpoint(lh, rh)
     const kneeMid = midpoint(lk, rk)
     const ankleMid = midpoint(la, ra)
@@ -240,6 +256,98 @@ export class VerticalJumpFeatureExtractor {
     const rightSoleX = rToeOk && rHeelOk && rToe && rHeel ? (rToe.x + rHeel.x) / 2 : ra.x
     const maxFootY = Math.max(leftSoleY, rightSoleY)
 
+    const lowerBodyInFrame =
+      lh.x >= 0.02 &&
+      lh.x <= 0.98 &&
+      rh.x >= 0.02 &&
+      rh.x <= 0.98 &&
+      lk.x >= 0.02 &&
+      lk.x <= 0.98 &&
+      rk.x >= 0.02 &&
+      rk.x <= 0.98 &&
+      la.x >= 0.02 &&
+      la.x <= 0.98 &&
+      ra.x >= 0.02 &&
+      ra.x <= 0.98 &&
+      lh.y >= 0.01 &&
+      lh.y <= 0.99 &&
+      rh.y >= 0.01 &&
+      rh.y <= 0.99 &&
+      lk.y >= 0.01 &&
+      lk.y <= 0.99 &&
+      rk.y >= 0.01 &&
+      rk.y <= 0.99 &&
+      la.y >= 0.01 &&
+      la.y <= 0.99 &&
+      ra.y >= 0.01 &&
+      ra.y <= 0.99 &&
+      maxFootY <= 0.995
+
+    const hasValidBaseline = Boolean(baseline && baseline.standingBodyHeight > 0.08)
+    const hipProj = hasValidBaseline
+      ? projectPointOntoBasis(hipMid.x, hipMid.y, aspectRatio, baseline!)
+      : null
+    const prelimHipUpRatio =
+      hasValidBaseline && hipProj
+        ? (hipProj.up - baseline!.standingHipUp) / baseline!.standingBodyHeight
+        : 0
+
+    const elevatedJump = Boolean(
+      hasValidBaseline && (options.isActiveJump || prelimHipUpRatio >= 0.03),
+    )
+    const lowerBodyReliableForTopClip =
+      lowerBodyInFrame &&
+      minLowerVis >= this.protocol.minFootVisibility &&
+      hasFootLandmarks &&
+      eachFootSupported
+
+    const estTorsoLen = baseline?.standingTorsoLength ?? 0.175
+    const estShoulderY = hipMid.y - estTorsoLen
+    const estNoseY = hipMid.y - estTorsoLen * 1.35
+    const headNearTopEdge =
+      (nose && visOf(nose) >= 0.2 ? nose.y : estNoseY) <= 0.12 ||
+      estNoseY <= 0.14 ||
+      Math.min(ls.y, rs.y) <= 0.18
+    const shouldersNearTopEdge = Math.min(ls.y, rs.y) <= 0.15 || estShoulderY <= 0.15
+
+    const allowHeadTopClip =
+      elevatedJump && lowerBodyReliableForTopClip && (headNearTopEdge || shouldersNearTopEdge)
+    const allowShoulderTopClip =
+      elevatedJump && lowerBodyReliableForTopClip && shouldersNearTopEdge
+
+    const shouldersClippedLowVis =
+      Boolean(hasValidBaseline && allowShoulderTopClip) &&
+      Math.min(visOf(ls), visOf(rs)) < this.protocol.minVisibility
+
+    const coreConfidence = shouldersClippedLowVis
+      ? minLowerVis
+      : Math.min(upperCoreConfidence, minLowerVis)
+    const confidence = Math.min(coreConfidence, Math.max(minLowerVis, 0.01))
+    const usable = coreConfidence >= this.protocol.pauseVisibility && feetVisible
+
+    // Reconstruct virtual shoulders along the calibrated upright axis when real shoulders
+    // clip off the top boundary with low visibility during an active jump.
+    const shoulderMid = shouldersClippedLowVis
+      ? {
+          x: hipMid.x + (baseline!.upUnitX * baseline!.standingTorsoLength) / aspectRatio,
+          y: hipMid.y + baseline!.upUnitY * baseline!.standingTorsoLength,
+        }
+      : rawShoulderMid
+    const effLs =
+      shouldersClippedLowVis && visOf(ls) < this.protocol.minVisibility
+        ? {
+            x: lh.x + (baseline!.upUnitX * baseline!.standingTorsoLength) / aspectRatio,
+            y: lh.y + baseline!.upUnitY * baseline!.standingTorsoLength,
+          }
+        : ls
+    const effRs =
+      shouldersClippedLowVis && visOf(rs) < this.protocol.minVisibility
+        ? {
+            x: rh.x + (baseline!.upUnitX * baseline!.standingTorsoLength) / aspectRatio,
+            y: rh.y + baseline!.upUnitY * baseline!.standingTorsoLength,
+          }
+        : rs
+
     const noseY = nose && visOf(nose) >= 0.3 ? nose.y : shoulderMid.y - 0.05
     const bodyHeightRatio = maxFootY > noseY ? maxFootY - noseY : null
 
@@ -252,8 +360,8 @@ export class VerticalJumpFeatureExtractor {
           ? rightKneeAngleDeg
           : (leftKneeAngleDeg + rightKneeAngleDeg) / 2
 
-    const leftHipAngleDeg = angleDegAspect(ls, lh, lk, aspectRatio)
-    const rightHipAngleDeg = angleDegAspect(rs, rh, rk, aspectRatio)
+    const leftHipAngleDeg = angleDegAspect(effLs, lh, lk, aspectRatio)
+    const rightHipAngleDeg = angleDegAspect(effRs, rh, rk, aspectRatio)
     const rawHipAngleDeg =
       leftVis >= rightVis + 0.12
         ? leftHipAngleDeg
@@ -283,20 +391,17 @@ export class VerticalJumpFeatureExtractor {
       Math.hypot((hipMid.x - kneeMid.x) * aspectRatio, hipMid.y - kneeMid.y) +
       Math.hypot((kneeMid.x - ankleMid.x) * aspectRatio, kneeMid.y - ankleMid.y)
 
+    const lsInFrame = allowShoulderTopClip
+      ? !(ls.y >= 0.08 && visOf(ls) >= this.protocol.minVisibility) ||
+        (ls.x >= 0.02 && ls.x <= 0.98)
+      : ls.x >= 0.02 && ls.x <= 0.98 && ls.y >= 0.01
+    const rsInFrame = allowShoulderTopClip
+      ? !(rs.y >= 0.08 && visOf(rs) >= this.protocol.minVisibility) ||
+        (rs.x >= 0.02 && rs.x <= 0.98)
+      : rs.x >= 0.02 && rs.x <= 0.98 && rs.y >= 0.01
+
     const inFrameBounds =
-      ls.x >= 0.02 &&
-      ls.x <= 0.98 &&
-      rs.x >= 0.02 &&
-      rs.x <= 0.98 &&
-      lh.x >= 0.02 &&
-      lh.x <= 0.98 &&
-      rh.x >= 0.02 &&
-      rh.x <= 0.98 &&
-      la.y >= 0.01 &&
-      la.y <= 0.99 &&
-      ra.y >= 0.01 &&
-      ra.y <= 0.99 &&
-      noseY >= 0.01
+      lowerBodyInFrame && lsInFrame && rsInFrame && (allowHeadTopClip || noseY >= 0.01)
 
     // Projected baseline-relative signals.
     let rawComUpRatio: number | null = null
@@ -319,13 +424,12 @@ export class VerticalJumpFeatureExtractor {
     let comHorizontalVelocityRatioPerSec = 0
     let footSpanRatio: number | null = null
 
-    if (baseline && baseline.standingBodyHeight > 0.08) {
+    if (baseline && baseline.standingBodyHeight > 0.08 && hipProj) {
       const H = baseline.standingBodyHeight
       const comX = 0.55 * hipMid.x + 0.3 * shoulderMid.x + 0.15 * kneeMid.x
       const comY = 0.55 * hipMid.y + 0.3 * shoulderMid.y + 0.15 * kneeMid.y
 
       const comProj = projectPointOntoBasis(comX, comY, aspectRatio, baseline)
-      const hipProj = projectPointOntoBasis(hipMid.x, hipMid.y, aspectRatio, baseline)
       const shoulderProj = projectPointOntoBasis(
         shoulderMid.x,
         shoulderMid.y,

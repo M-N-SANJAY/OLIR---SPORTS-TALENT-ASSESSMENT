@@ -322,6 +322,13 @@ export interface VerticalJumpProtocolConfig {
   readonly frontalShoulderWidthRatioMax: number
   readonly frontalFootSagittalRatioMin: number
   readonly diagonalStanceWidthRatioMin: number
+  /** Post-calibration viewpoint hysteresis & confirmation counts (optional for compatibility). */
+  readonly activeFrontalStanceWidthRatioMax?: number
+  readonly activeFrontalShoulderWidthRatioMax?: number
+  readonly activeFrontalFootSagittalRatioMin?: number
+  readonly activeViewpointHysteresisMargin?: number
+  readonly activeFrontalConfirmFrames?: number
+  readonly activeFrontalExitFrames?: number
   /** Standing calibration window. */
   readonly calibrationFrames: number
   readonly calibrationMinFramesLowFps: number

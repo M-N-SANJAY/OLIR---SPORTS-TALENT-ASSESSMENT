@@ -10,6 +10,7 @@ import {
 import { DEFAULT_VERTICAL_JUMP_PROTOCOL } from './verticalJumpProtocol'
 import {
   BLAZEPOSE_FOOT,
+  type VerticalJumpBaseline,
   type VerticalJumpCalibrationBlockReason,
   type VerticalJumpProtocolConfig,
 } from './verticalJumpTypes'
@@ -39,6 +40,18 @@ function frameAspectRatio(frame: PoseFrameInput): number {
   return 1
 }
 
+export interface VerticalJumpViewpointOptions {
+  readonly baseline?: Pick<
+    VerticalJumpBaseline,
+    | 'standingBodyHeight'
+    | 'standingShoulderUp'
+    | 'standingLeftFootUp'
+    | 'standingRightFootUp'
+    | 'viewpoint'
+  > | null
+  readonly previousViewpoint?: ViewpointKind | null
+}
+
 export interface VerticalJumpViewpointMetrics {
   readonly viewpoint: ViewpointKind
   readonly stanceWidthRatio: number | null
@@ -50,11 +63,15 @@ export interface VerticalJumpViewpointMetrics {
  * Classifies camera viewpoint for vertical jump assessment.
  * Rejects frontal views where both shoulders/feet span broadly without sagittal foot profile,
  * because bilateral takeoff and floor clearance cannot be judged reliably head-on.
+ * When a calibrated baseline is provided, normalizes widths against standing height (preventing
+ * countermovement crouch compression from flipping diagonal views to frontal) and applies
+ * spatial hysteresis between SIDE, DIAGONAL, and FRONTAL.
  */
 export function classifyVerticalJumpViewpoint(
   landmarks: readonly Point3D[],
   aspectRatio: number,
   protocol: VerticalJumpProtocolConfig = DEFAULT_VERTICAL_JUMP_PROTOCOL,
+  options: VerticalJumpViewpointOptions = {},
 ): VerticalJumpViewpointMetrics {
   const ls = landmarks[BLAZEPOSE.LEFT_SHOULDER]
   const rs = landmarks[BLAZEPOSE.RIGHT_SHOULDER]
@@ -93,12 +110,27 @@ export function classifyVerticalJumpViewpoint(
   const maxFootY = feetY.length > 0 ? Math.max(...feetY) : null
   const bodyHeight =
     topY !== null && maxFootY !== null && maxFootY > topY ? maxFootY - topY : null
-  const refSpan =
+  const instRefSpan =
     shoulderY !== null && maxFootY !== null && maxFootY > shoulderY
       ? maxFootY - shoulderY
       : hipY !== null && maxFootY !== null && maxFootY > hipY
         ? (maxFootY - hipY) * 1.9
         : bodyHeight
+
+  const hasCalibratedBaseline = Boolean(
+    options.baseline && options.baseline.standingBodyHeight > 0.08,
+  )
+
+  let refSpan: number | null = instRefSpan
+  if (hasCalibratedBaseline) {
+    const baseline = options.baseline!
+    const baselineFootUp = Math.min(baseline.standingLeftFootUp, baseline.standingRightFootUp)
+    const calibratedRefSpan = Math.max(
+      0.88 * baseline.standingBodyHeight,
+      baseline.standingShoulderUp - baselineFootUp,
+    )
+    refSpan = Math.max(0.08, calibratedRefSpan, instRefSpan ?? 0)
+  }
 
   if (refSpan === null || refSpan < 0.08) {
     return {
@@ -135,14 +167,61 @@ export function classifyVerticalJumpViewpoint(
     footSagittalRatio = Math.max(lSpan, rSpan)
   }
 
-  const wideStance =
-    stanceWidthRatio !== null && stanceWidthRatio > protocol.frontalStanceWidthRatioMax
-  const wideShoulders =
-    shoulderWidthRatio !== null && shoulderWidthRatio > protocol.frontalShoulderWidthRatioMax
-  const narrowFootProfile =
-    footSagittalRatio === null || footSagittalRatio < protocol.frontalFootSagittalRatioMin
+  if (!hasCalibratedBaseline) {
+    const wideStance =
+      stanceWidthRatio !== null && stanceWidthRatio > protocol.frontalStanceWidthRatioMax
+    const wideShoulders =
+      shoulderWidthRatio !== null && shoulderWidthRatio > protocol.frontalShoulderWidthRatioMax
+    const narrowFootProfile =
+      footSagittalRatio === null || footSagittalRatio < protocol.frontalFootSagittalRatioMin
 
-  if (wideStance || (wideShoulders && narrowFootProfile)) {
+    if (wideStance || (wideShoulders && narrowFootProfile)) {
+      return {
+        viewpoint: ViewpointKind.FRONTAL,
+        stanceWidthRatio,
+        shoulderWidthRatio,
+        footSagittalRatio,
+      }
+    }
+
+    if (
+      (stanceWidthRatio !== null && stanceWidthRatio >= protocol.diagonalStanceWidthRatioMin) ||
+      (shoulderWidthRatio !== null && shoulderWidthRatio >= 0.42)
+    ) {
+      return {
+        viewpoint: ViewpointKind.DIAGONAL,
+        stanceWidthRatio,
+        shoulderWidthRatio,
+        footSagittalRatio,
+      }
+    }
+
+    return {
+      viewpoint: ViewpointKind.SIDE,
+      stanceWidthRatio,
+      shoulderWidthRatio,
+      footSagittalRatio,
+    }
+  }
+
+  const prevVp = options.previousViewpoint ?? options.baseline!.viewpoint
+  const activeStanceMax = protocol.activeFrontalStanceWidthRatioMax ?? 0.48
+  const activeShoulderMax = protocol.activeFrontalShoulderWidthRatioMax ?? 0.82
+  const activeFootMin = protocol.activeFrontalFootSagittalRatioMin ?? 0.085
+  const margin = protocol.activeViewpointHysteresisMargin ?? 0.025
+
+  const isFrontal =
+    prevVp === ViewpointKind.FRONTAL
+      ? (stanceWidthRatio !== null && stanceWidthRatio > protocol.frontalStanceWidthRatioMax) ||
+        (shoulderWidthRatio !== null &&
+          shoulderWidthRatio > protocol.frontalShoulderWidthRatioMax &&
+          (footSagittalRatio === null || footSagittalRatio < protocol.frontalFootSagittalRatioMin))
+      : (stanceWidthRatio !== null && stanceWidthRatio > activeStanceMax) ||
+        (shoulderWidthRatio !== null &&
+          shoulderWidthRatio > activeShoulderMax &&
+          (footSagittalRatio === null || footSagittalRatio < activeFootMin))
+
+  if (isFrontal) {
     return {
       viewpoint: ViewpointKind.FRONTAL,
       stanceWidthRatio,
@@ -151,9 +230,25 @@ export function classifyVerticalJumpViewpoint(
     }
   }
 
+  if (prevVp === ViewpointKind.DIAGONAL) {
+    const clearlySide = shouldersBoth
+      ? stanceWidthRatio !== null &&
+        stanceWidthRatio < protocol.diagonalStanceWidthRatioMin - margin &&
+        (shoulderWidthRatio === null || shoulderWidthRatio < 0.42 - margin)
+      : stanceWidthRatio !== null &&
+        stanceWidthRatio < Math.max(0.08, protocol.diagonalStanceWidthRatioMin - margin)
+    return {
+      viewpoint: clearlySide ? ViewpointKind.SIDE : ViewpointKind.DIAGONAL,
+      stanceWidthRatio,
+      shoulderWidthRatio,
+      footSagittalRatio,
+    }
+  }
+
   if (
-    (stanceWidthRatio !== null && stanceWidthRatio >= protocol.diagonalStanceWidthRatioMin) ||
-    (shoulderWidthRatio !== null && shoulderWidthRatio >= 0.42)
+    (stanceWidthRatio !== null &&
+      stanceWidthRatio >= protocol.diagonalStanceWidthRatioMin + margin) ||
+    (shoulderWidthRatio !== null && shoulderWidthRatio >= 0.42 + margin)
   ) {
     return {
       viewpoint: ViewpointKind.DIAGONAL,
@@ -192,6 +287,9 @@ function measureAthleteBounds(
   landmarks: readonly Point3D[],
   protocol: VerticalJumpProtocolConfig,
   isCalibrated: boolean,
+  aspectRatio = 1,
+  baseline: VerticalJumpBaseline | null = null,
+  isActiveJump = false,
 ): AthleteBounds {
   const nose = landmarks[BLAZEPOSE.NOSE]
   const ls = landmarks[BLAZEPOSE.LEFT_SHOULDER]
@@ -229,11 +327,13 @@ function measureAthleteBounds(
   const leftLegMinVis = Math.min(visOf(lh), visOf(lk), visOf(la))
   const rightLegMinVis = Math.min(visOf(rh), visOf(rk), visOf(ra))
   const bestLegVis = Math.max(leftLegMinVis, rightLegMinVis)
+  const minHipVis = Math.min(visOf(lh), visOf(rh))
   const minAnkleVis = Math.min(visOf(la), visOf(ra))
   const minKneeVis = Math.min(visOf(lk), visOf(rk))
+  const minLowerVis = Math.min(minHipVis, minKneeVis, minAnkleVis)
   const leftSideCore = Math.min(visOf(ls), visOf(lh), visOf(lk), visOf(la))
   const rightSideCore = Math.min(visOf(rs), visOf(rh), visOf(rk), visOf(ra))
-  const minCoreVis = Math.max(leftSideCore, rightSideCore)
+  let minCoreVis = Math.max(leftSideCore, rightSideCore)
 
   const bothFeetVisible =
     bestLegVis >= 0.56 &&
@@ -260,26 +360,115 @@ function measureAthleteBounds(
   const maxBoundX = 0.98
   const minBoundY = isCalibrated ? 0.01 : 0.02
   const maxBoundY = 0.99
-  const coreInFrame =
-    ls.x >= minBoundX &&
-    ls.x <= maxBoundX &&
-    rs.x >= minBoundX &&
-    rs.x <= maxBoundX &&
-    lh.x >= minBoundX &&
-    lh.x <= maxBoundX &&
-    rh.x >= minBoundX &&
-    rh.x <= maxBoundX &&
-    la.y >= minBoundY &&
-    la.y <= maxBoundY &&
-    ra.y >= minBoundY &&
-    ra.y <= maxBoundY &&
-    noseY >= minBoundY
 
-  // Pre-calibration enforces explicit headroom above nose for the upcoming jump.
-  // Once calibrated, jumping into the headroom region stays valid down to y >= 0.01.
-  const headroomOk = isCalibrated
-    ? noseY >= 0.01
-    : noseY >= protocol.minHeadroomNoseY
+  let coreInFrame: boolean
+  let headroomOk: boolean
+
+  if (!isCalibrated) {
+    coreInFrame =
+      ls.x >= minBoundX &&
+      ls.x <= maxBoundX &&
+      rs.x >= minBoundX &&
+      rs.x <= maxBoundX &&
+      lh.x >= minBoundX &&
+      lh.x <= maxBoundX &&
+      rh.x >= minBoundX &&
+      rh.x <= maxBoundX &&
+      la.y >= minBoundY &&
+      la.y <= maxBoundY &&
+      ra.y >= minBoundY &&
+      ra.y <= maxBoundY &&
+      noseY >= minBoundY
+
+    // Pre-calibration enforces explicit headroom above nose for the upcoming jump.
+    headroomOk = noseY >= protocol.minHeadroomNoseY
+  } else {
+    const footVisThresh = protocol.minFootVisibility * 0.85
+    const lHeelOk = Boolean(lHeel && visOf(lHeel) >= footVisThresh)
+    const rHeelOk = Boolean(rHeel && visOf(rHeel) >= footVisThresh)
+    const lToeOk = Boolean(lToe && visOf(lToe) >= footVisThresh)
+    const rToeOk = Boolean(rToe && visOf(rToe) >= footVisThresh)
+    const hasFootLandmarks = (lHeelOk && lToeOk) || (rHeelOk && rToeOk)
+    const eachFootSupported =
+      landmarks.length < 33 || ((lHeelOk || lToeOk) && (rHeelOk || rToeOk))
+
+    const lowerBodyInFrame =
+      lh.x >= minBoundX &&
+      lh.x <= maxBoundX &&
+      rh.x >= minBoundX &&
+      rh.x <= maxBoundX &&
+      lk.x >= minBoundX &&
+      lk.x <= maxBoundX &&
+      rk.x >= minBoundX &&
+      rk.x <= maxBoundX &&
+      la.x >= minBoundX &&
+      la.x <= maxBoundX &&
+      ra.x >= minBoundX &&
+      ra.x <= maxBoundX &&
+      lh.y >= minBoundY &&
+      lh.y <= maxBoundY &&
+      rh.y >= minBoundY &&
+      rh.y <= maxBoundY &&
+      lk.y >= minBoundY &&
+      lk.y <= maxBoundY &&
+      rk.y >= minBoundY &&
+      rk.y <= maxBoundY &&
+      la.y >= minBoundY &&
+      la.y <= maxBoundY &&
+      ra.y >= minBoundY &&
+      ra.y <= maxBoundY &&
+      maxFootY <= 0.995
+
+    const lowerBodyReliableForTopClip =
+      lowerBodyInFrame &&
+      minHipVis >= protocol.minFootVisibility &&
+      minKneeVis >= protocol.minFootVisibility &&
+      minAnkleVis >= protocol.minFootVisibility &&
+      hasFootLandmarks &&
+      eachFootSupported
+
+    const hipMidX = (lh.x + rh.x) / 2
+    const hipMidY = (lh.y + rh.y) / 2
+    let hipUpRatio = 0
+    if (baseline && baseline.standingBodyHeight > 0.08) {
+      const hipUp =
+        (hipMidX - baseline.originX) * aspectRatio * baseline.upUnitX +
+        (hipMidY - baseline.originY) * baseline.upUnitY
+      hipUpRatio = (hipUp - baseline.standingHipUp) / baseline.standingBodyHeight
+    }
+
+    const elevatedJump = Boolean(isActiveJump || (baseline && hipUpRatio >= 0.03))
+    const torsoLen = baseline?.standingTorsoLength ?? Math.max(0.12, (maxFootY - hipMidY) * 0.7)
+    const estShoulderY = hipMidY - torsoLen
+    const estNoseY = hipMidY - torsoLen * 1.35
+    const headAtTopEdge =
+      (nose && visOf(nose) >= 0.2 ? nose.y <= 0.12 : true) &&
+      (estNoseY <= 0.14 || Math.min(ls.y, rs.y) <= 0.18)
+    const shouldersAtTopEdge = Math.min(ls.y, rs.y) <= 0.15 || estShoulderY <= 0.15
+
+    const allowHeadTopClip =
+      elevatedJump && lowerBodyReliableForTopClip && (headAtTopEdge || shouldersAtTopEdge)
+    const allowShoulderTopClip =
+      elevatedJump && lowerBodyReliableForTopClip && shouldersAtTopEdge
+
+    const lsOk = allowShoulderTopClip
+      ? !(ls.y >= 0.08 && visOf(ls) >= protocol.minVisibility) ||
+        (ls.x >= minBoundX && ls.x <= maxBoundX)
+      : ls.x >= minBoundX && ls.x <= maxBoundX
+    const rsOk = allowShoulderTopClip
+      ? !(rs.y >= 0.08 && visOf(rs) >= protocol.minVisibility) ||
+        (rs.x >= minBoundX && rs.x <= maxBoundX)
+      : rs.x >= minBoundX && rs.x <= maxBoundX
+
+    coreInFrame = lowerBodyInFrame && lsOk && rsOk && (allowHeadTopClip || noseY >= minBoundY)
+    headroomOk = allowHeadTopClip || noseY >= 0.01
+
+    if (allowShoulderTopClip) {
+      minCoreVis = minLowerVis
+    } else {
+      minCoreVis = Math.min(minCoreVis, minLowerVis)
+    }
+  }
 
   const floorOk = maxFootY <= protocol.maxFloorFootY
 
@@ -304,6 +493,8 @@ function measureAthleteBounds(
 export interface VerticalJumpReadinessOptions {
   readonly isCalibrated?: boolean
   readonly classifiedViewpoint?: ViewpointKind
+  readonly baseline?: VerticalJumpBaseline | null
+  readonly isActiveJump?: boolean
 }
 
 export interface VerticalJumpReadinessResult {
@@ -357,11 +548,28 @@ export function evaluateVerticalJumpReadinessDetailed(
     }
   }
 
+  const baseline = options.baseline ?? null
+  const isActiveJump = Boolean(options.isActiveJump)
+
   let primaryPoseIndex = 0
-  let primaryStats = measureAthleteBounds(poses[0], protocol, isCalibrated)
+  let primaryStats = measureAthleteBounds(
+    poses[0],
+    protocol,
+    isCalibrated,
+    aspectRatio,
+    baseline,
+    isActiveJump,
+  )
 
   for (let i = 1; i < poses.length; i += 1) {
-    const candidate = measureAthleteBounds(poses[i], protocol, isCalibrated)
+    const candidate = measureAthleteBounds(
+      poses[i],
+      protocol,
+      isCalibrated,
+      aspectRatio,
+      baseline,
+      isActiveJump,
+    )
     if (candidate.bodyHeightRatio > primaryStats.bodyHeightRatio) {
       primaryPoseIndex = i
       primaryStats = candidate
@@ -371,7 +579,14 @@ export function evaluateVerticalJumpReadinessDetailed(
   let secondPersonConflict = false
   for (let i = 0; i < poses.length; i += 1) {
     if (i === primaryPoseIndex) continue
-    const other = measureAthleteBounds(poses[i], protocol, isCalibrated)
+    const other = measureAthleteBounds(
+      poses[i],
+      protocol,
+      isCalibrated,
+      aspectRatio,
+      baseline,
+      isActiveJump,
+    )
     const similarScale =
       primaryStats.bodyHeightRatio > 0 &&
       other.bodyHeightRatio >= 0.48 * primaryStats.bodyHeightRatio
@@ -389,7 +604,9 @@ export function evaluateVerticalJumpReadinessDetailed(
 
   const viewpoint =
     options.classifiedViewpoint ??
-    classifyVerticalJumpViewpoint(poses[primaryPoseIndex], aspectRatio, protocol).viewpoint
+    classifyVerticalJumpViewpoint(poses[primaryPoseIndex], aspectRatio, protocol, {
+      baseline: isCalibrated ? baseline : null,
+    }).viewpoint
 
   const distanceFeedback: DistanceFeedback = isCalibrated
     ? DistanceFeedback.OK

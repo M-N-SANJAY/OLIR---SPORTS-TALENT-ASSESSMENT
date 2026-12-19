@@ -23,6 +23,14 @@ export const DEFAULT_VERTICAL_JUMP_PROTOCOL: VerticalJumpProtocolConfig = {
   frontalFootSagittalRatioMin: 0.14,
   diagonalStanceWidthRatioMin: 0.14,
 
+  // Post-calibration viewpoint hysteresis & confirmation counts.
+  activeFrontalStanceWidthRatioMax: 0.48,
+  activeFrontalShoulderWidthRatioMax: 0.82,
+  activeFrontalFootSagittalRatioMin: 0.085,
+  activeViewpointHysteresisMargin: 0.025,
+  activeFrontalConfirmFrames: 3,
+  activeFrontalExitFrames: 2,
+
   // Standing calibration window.
   calibrationFrames: 20,
   calibrationMinFramesLowFps: 8,

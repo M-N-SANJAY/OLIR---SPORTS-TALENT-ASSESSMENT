@@ -430,9 +430,16 @@ export function analyzeUploadedVerticalJumpSequence(
   })
 
   const withPose = samples.filter((s) => s.hasPose)
+  const uprightWithPose = withPose.filter(
+    (s) =>
+      s.rawKneeAngleDeg !== null &&
+      s.rawKneeAngleDeg >= protocol.standingReArmKneeAngleDeg,
+  )
+  const frontalCheckPool = uprightWithPose.length >= 6 ? uprightWithPose : withPose
   const frontalRatioShare =
-    withPose.length > 0
-      ? withPose.filter((s) => s.viewpoint === ViewpointKind.FRONTAL).length / withPose.length
+    frontalCheckPool.length > 0
+      ? frontalCheckPool.filter((s) => s.viewpoint === ViewpointKind.FRONTAL).length /
+        frontalCheckPool.length
       : 0
 
   let calibrationMode: VideoCalibrationMode = 'NONE'
