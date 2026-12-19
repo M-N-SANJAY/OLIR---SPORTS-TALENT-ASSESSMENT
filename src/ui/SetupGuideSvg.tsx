@@ -5,6 +5,42 @@ interface SetupGuideSvgProps {
 }
 
 export function SetupGuideSvg({ exerciseId = 'squat' }: SetupGuideSvgProps) {
+  if (exerciseId === 'vertical_jump') {
+    return (
+      <svg
+        width="120"
+        height="92"
+        viewBox="0 0 120 92"
+        role="img"
+        aria-label="Camera positioned 2.5 meters away at a side or diagonal angle with headroom above the standing athlete and both feet visible"
+      >
+        <rect x="2" y="2" width="116" height="88" rx="10" fill="#0d1014" stroke="#28303e" />
+        {/* Headroom zone */}
+        <rect x="66" y="8" width="42" height="22" fill="rgba(200, 255, 46, 0.08)" stroke="#c8ff2e" strokeWidth="1" strokeDasharray="3 3" />
+        {/* Floor line */}
+        <line x1="12" y1="72" x2="108" y2="72" stroke="#28303e" strokeWidth="1.5" />
+        {/* Camera icon */}
+        <rect x="10" y="38" width="15" height="11" rx="2.5" fill="#28303e" stroke="#c8ff2e" strokeWidth="1.5" />
+        <polygon points="25,41 31,38 31,49 25,46" fill="#c8ff2e" opacity="0.85" />
+        {/* Sightline cone */}
+        <path d="M32 40 L98 10 M32 47 L102 72" stroke="#c8ff2e" strokeWidth="1" strokeDasharray="3 3" opacity="0.38" />
+        {/* Upward jump arrow */}
+        <line x1="74" y1="42" x2="74" y2="15" stroke="#c8ff2e" strokeWidth="1.6" strokeDasharray="3 2" />
+        <polygon points="74,11 70,18 78,18" fill="#c8ff2e" />
+        {/* Standing athlete silhouette with both feet planted */}
+        <circle cx="91" cy="34" r="4.5" fill="#f3f5f8" />
+        <line x1="91" y1="39" x2="91" y2="55" stroke="#f3f5f8" strokeWidth="3.2" strokeLinecap="round" />
+        <line x1="91" y1="55" x2="88" y2="70" stroke="#c8ff2e" strokeWidth="2.8" strokeLinecap="round" />
+        <line x1="91" y1="55" x2="95" y2="70" stroke="#c8ff2e" strokeWidth="2.8" strokeLinecap="round" />
+        <line x1="88" y1="70" x2="92" y2="70" stroke="#f3f5f8" strokeWidth="2.4" strokeLinecap="round" />
+        <line x1="95" y1="70" x2="99" y2="70" stroke="#f3f5f8" strokeWidth="2.4" strokeLinecap="round" />
+        <text x="61" y="84" textAnchor="middle" fill="#939faf" fontSize="8" fontFamily="Anek Latin Variable, sans-serif">
+          ~2.5 m · Headroom
+        </text>
+      </svg>
+    )
+  }
+
   if (exerciseId === 'situp') {
     return (
       <svg

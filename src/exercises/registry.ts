@@ -87,8 +87,11 @@ export const defaultExerciseRegistry: ExerciseRegistry = createExerciseRegistry(
   {
     id: 'vertical_jump',
     supportedModes: [WorkoutMode.UNLIMITED],
-    available: false,
-    loader: null,
+    available: true,
+    loader: () =>
+      import('./verticalJump/verticalJumpExerciseModule').then(
+        (m) => m.verticalJumpExerciseModule,
+      ),
   },
   {
     id: 'short_run',

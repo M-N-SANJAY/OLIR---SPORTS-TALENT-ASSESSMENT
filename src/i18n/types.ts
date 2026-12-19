@@ -10,6 +10,14 @@ import type {
   SitupRomTier,
 } from '../exercises/situp/situpTypes'
 import type {
+  BilateralTakeoffQuality,
+  JumpHeightConfidence,
+  JumpLimitingFactor,
+  VerticalJumpCalibrationBlockReason,
+  VerticalJumpPhase,
+  VerticalJumpReasonCode,
+} from '../exercises/verticalJump/verticalJumpTypes'
+import type {
   DepthQuality,
   EvidenceSelectionReason,
   ReadinessGateId,
@@ -33,11 +41,16 @@ export interface TranslationDictionary {
   exerciseLabel: string
   exerciseSquat: string
   exerciseSitup: string
+  exerciseVerticalJump: string
   loadingExercise: string
+  loadingVerticalJump: string
   heroTitle: string
   heroLead: string
   situpHeroTitle: string
   situpHeroLead: string
+  vjumpHeroTitle: string
+  vjumpHeroLead: string
+  vjumpUnlimitedOnlyNote: string
   modeLabel: string
   modeUnlimited: string
   modeTimed30: string
@@ -76,10 +89,46 @@ export interface TranslationDictionary {
   situpTrunkAngleLabel: string
   situpHipAngleLabel: string
   situpSkRatioLabel: string
+  vjumpViewpointGate: string
+  vjumpCalibrationTitle: string
+  vjumpCalibrationHint: string
+  vjumpCalibrationBlockReasons: Record<
+    Exclude<VerticalJumpCalibrationBlockReason, null>,
+    string
+  >
+  vjumpFlightGaugeLabel: string
+  vjumpEstimatedHeightLabel: string
+  vjumpBestHeightLabel: string
+  vjumpMeanHeightLabel: string
+  vjumpFlightDurationLabel: string
+  vjumpBestFlightLabel: string
+  vjumpConfidenceLabel: string
+  vjumpCameraTiltLabel: string
+  vjumpCountdownLabel: string
+  vjumpCountdownGo: string
+  vjumpEqualHeightNote: string
+  vjumpEqualHeightWarnNote: string
+  vjumpNoScoredHeightNote: string
+  vjumpScoredCountLabel: string
+  vjumpLimitingFactorsLabel: string
+  vjumpTakeoffKneeLabel: string
+  vjumpLandingKneeLabel: string
+  vjumpBilateralLabel: string
+  vjumpBilateralLabels: Record<BilateralTakeoffQuality, string>
+  vjumpConfidenceLevels: Record<JumpHeightConfidence, string>
+  vjumpLimitingFactorNotes: Record<JumpLimitingFactor, string>
+  vjumpTakeoffTsLabel: string
+  vjumpApexTsLabel: string
+  vjumpLandingTsLabel: string
+  vjumpEvidenceApexFrameTitle: string
+  vjumpEvidenceSeekApexBtn: string
+  vjumpOpeningPartialSkippedNote: string
   phases: Record<SquatPhase, string>
   situpPhases: Record<SitupPhase, string>
+  vjumpPhases: Record<VerticalJumpPhase, string>
   reasons: Record<RepReasonCode, string>
   situpReasons: Record<SitupReasonCode, string>
+  vjumpReasons: Record<VerticalJumpReasonCode, string>
   situpRomTiers: Record<SitupRomTier, string>
   cues: {
     setup_move_back: string
@@ -112,6 +161,15 @@ export interface TranslationDictionary {
     cue_situp_keep_feet_down: string
     cue_situp_control_momentum: string
     cue_situp_return_supine: string
+    vjump_setup_side_view: string
+    vjump_calib_ready: string
+    vjump_calib_done: string
+    vjump_countdown_ready: string
+    cue_vjump_headroom: string
+    cue_vjump_both_feet: string
+    cue_vjump_takeoff_bilateral: string
+    cue_vjump_no_tuck: string
+    cue_vjump_land_stable: string
   }
   cameraErrors: {
     PERMISSION_DENIED: string
@@ -128,6 +186,9 @@ export interface TranslationDictionary {
   situpGuideTip1: string
   situpGuideTip2: string
   situpGuideTip3: string
+  vjumpGuideTip1: string
+  vjumpGuideTip2: string
+  vjumpGuideTip3: string
   telemetryToggle: string
   telemetryNote: string
   delegateLabel: string
@@ -219,6 +280,7 @@ export interface TranslationDictionary {
   uploadGuideTitle: string
   uploadGuideSteps: readonly [string, string, string, string]
   situpUploadGuideSteps: readonly [string, string, string, string]
+  vjumpUploadGuideSteps: readonly [string, string, string, string]
   uploadAnalyzingTitle: string
   uploadAnalyzingFrames: string
   uploadCancelBtn: string

@@ -12,6 +12,11 @@ import {
   SitupReasonCode,
 } from './exercises/situp/situpTypes'
 import {
+  isVerticalJumpAttemptRecord,
+  isVerticalJumpMeasurements,
+  VerticalJumpPhase,
+} from './exercises/verticalJump/verticalJumpTypes'
+import {
   squatExerciseModule,
   toSquatStepResult,
 } from './exercises/squat/squatExerciseModule'
@@ -74,6 +79,9 @@ function cueForBlockingGate(
   if (gate === ReadinessGateId.VIEWPOINT_SUITABLE && exerciseId === 'situp') {
     return 'situp_setup_side_view'
   }
+  if (gate === ReadinessGateId.VIEWPOINT_SUITABLE && exerciseId === 'vertical_jump') {
+    return 'vjump_setup_side_view'
+  }
   if (gate === ReadinessGateId.FULL_BODY_FRAMED || gate === ReadinessGateId.PERSON_DETECTED) {
     return 'setup_frame_full'
   }
@@ -129,6 +137,11 @@ export default function App() {
     WorkoutViewState<string, ExerciseAttemptBase, unknown>
   >(() => controller.getState())
   const [loadingExercise, setLoadingExercise] = useState(false)
+  const [loadingTargetId, setLoadingTargetId] = useState<'situp' | 'vertical_jump' | null>(null)
+  const [preWorkoutCountdown, setPreWorkoutCountdown] = useState<number | 'GO' | null>(null)
+  const countdownActiveRef = useRef(false)
+  const countdownTimerRef = useRef<number | null>(null)
+  const countdownGoTimeoutRef = useRef<number | null>(null)
   const [lang, setLang] = useState<Language>('en')
   const [muted, setMuted] = useState(false)
   const [athleteName, setAthleteName] = useState('')
@@ -263,7 +276,59 @@ export default function App() {
     }, 4000)
   }, [])
 
+  const clearPreWorkoutCountdown = useCallback(() => {
+    countdownActiveRef.current = false
+    if (countdownTimerRef.current !== null) {
+      window.clearInterval(countdownTimerRef.current)
+      countdownTimerRef.current = null
+    }
+    if (countdownGoTimeoutRef.current !== null) {
+      window.clearTimeout(countdownGoTimeoutRef.current)
+      countdownGoTimeoutRef.current = null
+    }
+    setPreWorkoutCountdown(null)
+  }, [])
+
+  const startPreWorkoutCountdown = useCallback(() => {
+    clearPreWorkoutCountdown()
+    countdownActiveRef.current = true
+    let remaining = 3
+    setPreWorkoutCountdown(remaining)
+    audioEngine.playEarcon(EarconKind.COUNTDOWN_TICK)
+    setActiveCueText(dict.vjumpCountdownLabel)
+    setActiveCueTone('amber')
+
+    countdownTimerRef.current = window.setInterval(() => {
+      remaining -= 1
+      if (remaining > 0) {
+        setPreWorkoutCountdown(remaining)
+        audioEngine.playEarcon(EarconKind.COUNTDOWN_TICK)
+      } else {
+        if (countdownTimerRef.current !== null) {
+          window.clearInterval(countdownTimerRef.current)
+          countdownTimerRef.current = null
+        }
+        setPreWorkoutCountdown('GO')
+        setActiveCueText(dict.vjumpCountdownGo)
+        setActiveCueTone('lime')
+        audioEngine.playEarcon(EarconKind.CALIBRATED)
+        countdownGoTimeoutRef.current = window.setTimeout(() => {
+          countdownActiveRef.current = false
+          setPreWorkoutCountdown(null)
+          countdownGoTimeoutRef.current = null
+        }, 450)
+      }
+    }, 1000)
+  }, [audioEngine, clearPreWorkoutCountdown, dict.vjumpCountdownGo, dict.vjumpCountdownLabel])
+
+  useEffect(() => {
+    return () => {
+      clearPreWorkoutCountdown()
+    }
+  }, [clearPreWorkoutCountdown])
+
   const finishAndSave = useCallback(async () => {
+    clearPreWorkoutCountdown()
     void wakeLock.release()
     const saved = await controller.finishSession({
       athleteName,
@@ -285,7 +350,7 @@ export default function App() {
     setActiveCueText(null)
     setActiveCueTone('default')
     setActiveTab('results')
-  }, [athleteName, audioEngine, controller, dict.cues.session_complete, lang, wakeLock])
+  }, [athleteName, audioEngine, clearPreWorkoutCountdown, controller, dict.cues.session_complete, lang, wakeLock])
 
   // Hold Screen Wake Lock only while an active visible webcam workout is running.
   const wakeLockWanted =
@@ -309,6 +374,7 @@ export default function App() {
     const suspendCameraForBackground = () => {
       const state = controller.getState()
       if (state.source !== 'webcam') return
+      clearPreWorkoutCountdown()
       void wakeLock.release()
       if (state.cameraStreamReleased) return
       controller.suspendForBackground(Date.now(), performance.now())
@@ -329,7 +395,7 @@ export default function App() {
       document.removeEventListener('visibilitychange', onVisibility)
       window.removeEventListener('pagehide', onPageHide)
     }
-  }, [controller, wakeLock])
+  }, [clearPreWorkoutCountdown, controller, wakeLock])
 
   // Protect active workout against accidental refresh/close (REQ-021).
   useEffect(() => {
@@ -412,6 +478,17 @@ export default function App() {
       frameEpoch: number,
       telemetry: RuntimeTelemetry,
     ): StageOverlayStep | null => {
+      if (
+        controller.getExerciseId() === 'vertical_jump' &&
+        countdownActiveRef.current
+      ) {
+        return {
+          phase: VerticalJumpPhase.READY_STANDING,
+          romProgress: 0,
+          activeLeg: 'BOTH',
+          readiness: { primaryPoseIndex: 0 },
+        }
+      }
       const nowWall = Date.now()
       const nowPerf = performance.now()
       const res = controller.processPoseFrame(frame, frameEpoch, nowWall, nowPerf, telemetry)
@@ -419,6 +496,81 @@ export default function App() {
 
       const arbiter = controller.getArbiter()
       const activeExercise = res.step.exerciseId
+
+      if (activeExercise === 'vertical_jump') {
+        const vjMeas = isVerticalJumpMeasurements(res.step.measurements)
+          ? res.step.measurements
+          : null
+        const overlayStep: StageOverlayStep = {
+          phase: res.step.phase,
+          romProgress: res.step.cycleProgress,
+          activeLeg: 'BOTH',
+          readiness: { primaryPoseIndex: res.step.readiness.primaryPoseIndex },
+        }
+
+        if (res.newlyCalibrated) {
+          startPreWorkoutCountdown()
+          return overlayStep
+        }
+
+        if (res.repEvent && isVerticalJumpAttemptRecord(res.repEvent)) {
+          const ev = res.repEvent
+          if (ev.outcome === RepOutcome.ACCEPTED_REP) {
+            audioEngine.playEarcon(EarconKind.VALID_REP)
+            const hText =
+              ev.estimatedHeightCm !== null
+                ? `${ev.estimatedHeightCm}${ev.uncertaintyCm !== null ? ` ± ${ev.uncertaintyCm}` : ''} cm`
+                : '—'
+            setActiveCueText(
+              `${dict.vjumpReasons[ev.reasonCode]} · ${hText} (${dict.vjumpConfidenceLevels[ev.confidenceTier]})`,
+            )
+            setActiveCueTone('lime')
+          } else if (ev.outcome === RepOutcome.REJECTED_REP) {
+            audioEngine.playEarcon(EarconKind.REJECTED_REP)
+            setActiveCueText(dict.vjumpReasons[ev.reasonCode])
+            setActiveCueTone('amber')
+          } else {
+            audioEngine.playEarcon(EarconKind.TRACKING_PAUSE)
+            setActiveCueText(dict.vjumpReasons[ev.reasonCode])
+            setActiveCueTone('cyan')
+          }
+          return overlayStep
+        }
+
+        if (res.step.phase === VerticalJumpPhase.WAITING_READINESS) {
+          const reason = vjMeas?.calibrationBlockReason ?? null
+          if (reason) {
+            setActiveCueText(dict.vjumpCalibrationBlockReasons[reason])
+            setActiveCueTone('amber')
+          } else {
+            const cueId = cueForBlockingGate('vertical_jump', res.step.readiness)
+            if (cueId) {
+              setActiveCueText(dict.cues[cueId])
+              setActiveCueTone('amber')
+            }
+          }
+        } else if (res.step.phase === VerticalJumpPhase.STANDING_CALIBRATION) {
+          const reason = vjMeas?.calibrationBlockReason ?? null
+          setActiveCueText(
+            reason ? dict.vjumpCalibrationBlockReasons[reason] : dict.cues.vjump_calib_ready,
+          )
+          setActiveCueTone(reason ? 'amber' : 'cyan')
+        } else if (res.step.phase === VerticalJumpPhase.PAUSED_UNCERTAIN) {
+          const cueId: CoachingCueId =
+            res.step.trackingPausedReason === 'SECOND_PERSON'
+              ? 'cue_second_person'
+              : res.step.trackingPausedReason === 'LOW_LIGHT'
+                ? 'setup_lighting'
+                : 'cue_tracking_paused'
+          setActiveCueText(dict.cues[cueId])
+          setActiveCueTone('cyan')
+        } else if (res.step.phase === VerticalJumpPhase.FLIGHT) {
+          setActiveCueText(dict.vjumpPhases.FLIGHT)
+          setActiveCueTone('lime')
+        }
+
+        return overlayStep
+      }
 
       if (activeExercise === 'situp') {
         const situpMeas = isSitupMeasurements(res.step.measurements)
@@ -621,13 +773,19 @@ export default function App() {
       dict.repFastTempoNote,
       dict.situpCalibrationBlockReasons,
       dict.situpReasons,
+      dict.vjumpCalibrationBlockReasons,
+      dict.vjumpConfidenceLevels,
+      dict.vjumpPhases.FLIGHT,
+      dict.vjumpReasons,
       lang,
+      startPreWorkoutCountdown,
     ],
   )
 
-  const handleSelectExercise = async (targetId: 'squat' | 'situp') => {
+  const handleSelectExercise = async (targetId: 'squat' | 'situp' | 'vertical_jump') => {
     const state = controller.getState()
     if (state.source !== null || pendingVideoFile !== null || state.exerciseId === targetId) return
+    clearPreWorkoutCountdown()
     if (targetId === 'squat') {
       controller.setExerciseModule(squatExerciseModule)
       setActiveCueText(dict.cues.waiting_camera)
@@ -635,26 +793,44 @@ export default function App() {
       return
     }
     setLoadingExercise(true)
+    setLoadingTargetId(targetId)
     try {
-      const mod = await defaultExerciseRegistry.load('situp')
+      const mod = await defaultExerciseRegistry.load(targetId)
       controller.setExerciseModule(mod)
-      setActiveCueText(dict.cues.situp_calib_ready)
+      if (targetId === 'vertical_jump') {
+        controller.setMode(WorkoutMode.UNLIMITED)
+        setActiveCueText(dict.cues.vjump_calib_ready)
+      } else {
+        setActiveCueText(dict.cues.situp_calib_ready)
+      }
       setActiveCueTone('default')
     } catch {
       showToast(dict.cameraErrors.UNKNOWN)
     } finally {
       setLoadingExercise(false)
+      setLoadingTargetId(null)
     }
   }
 
   const handleStartWebcam = () => {
+    clearPreWorkoutCountdown()
     setPendingVideoFile(null)
     setEphemeralVideo(null)
     setCameraReacquiring(false)
     setVideoAspect('landscape')
-    controller.startSession('webcam', viewState.mode, Date.now(), performance.now())
+    const exId = controller.getExerciseId()
+    controller.startSession(
+      'webcam',
+      exId === 'vertical_jump' ? WorkoutMode.UNLIMITED : viewState.mode,
+      Date.now(),
+      performance.now(),
+    )
     setActiveCueText(
-      controller.getExerciseId() === 'situp' ? dict.cues.situp_calib_ready : dict.cues.setup_ready,
+      exId === 'vertical_jump'
+        ? dict.cues.vjump_calib_ready
+        : exId === 'situp'
+          ? dict.cues.situp_calib_ready
+          : dict.cues.setup_ready,
     )
     setActiveCueTone('default')
     setActiveTab('workout')
@@ -749,6 +925,7 @@ export default function App() {
   }, [dict.uploadCancelledToast, showToast])
 
   const handleStopWithoutSave = () => {
+    clearPreWorkoutCountdown()
     void wakeLock.release()
     controller.stopWithoutSave(performance.now())
     setPendingVideoFile(null)
@@ -766,20 +943,28 @@ export default function App() {
         controller.resumeSession(performance.now())
       }
     } else {
+      clearPreWorkoutCountdown()
       void wakeLock.release()
       controller.pauseSession('manual', Date.now(), performance.now())
     }
   }
 
   const handleRecalibrate = () => {
+    clearPreWorkoutCountdown()
     controller.recalibrate(performance.now())
+    const exId = controller.getExerciseId()
     setActiveCueText(
-      controller.getExerciseId() === 'situp' ? dict.cues.situp_calib_ready : dict.cues.setup_ready,
+      exId === 'vertical_jump'
+        ? dict.cues.vjump_calib_ready
+        : exId === 'situp'
+          ? dict.cues.situp_calib_ready
+          : dict.cues.setup_ready,
     )
     setActiveCueTone('cyan')
   }
 
   const handleRestartCount = () => {
+    clearPreWorkoutCountdown()
     audioEngine.stopSpeech()
     void wakeLock.release()
     controller.restartCount(Date.now(), performance.now())
@@ -787,8 +972,13 @@ export default function App() {
       setCameraReacquiring(true)
       setReacquireToken((prev) => prev + 1)
     }
+    const exId = controller.getExerciseId()
     setActiveCueText(
-      controller.getExerciseId() === 'situp' ? dict.cues.situp_calib_ready : dict.cues.setup_ready,
+      exId === 'vertical_jump'
+        ? dict.cues.vjump_calib_ready
+        : exId === 'situp'
+          ? dict.cues.situp_calib_ready
+          : dict.cues.setup_ready,
     )
     setActiveCueTone('default')
   }
@@ -843,26 +1033,39 @@ export default function App() {
   } = viewState
 
   const isSitup = exerciseId === 'situp'
+  const isVerticalJump = exerciseId === 'vertical_jump'
   const situpMeas = isSitupMeasurements(measurements) ? measurements : null
+  const vjMeas = isVerticalJumpMeasurements(measurements) ? measurements : null
   const romPct = Math.min(100, Math.round(romProgress * 100))
-  const phaseLabel = isSitup
-    ? (dict.situpPhases[phase as SitupPhase] ?? phase)
-    : (dict.phases[phase as SquatPhase] ?? phase)
-  const phaseBadgeTone = isSitup
-    ? phase === SitupPhase.TOP_VALIDATED || phase === SitupPhase.READY_SUPINE
+  const phaseLabel = isVerticalJump
+    ? (dict.vjumpPhases[phase as VerticalJumpPhase] ?? phase)
+    : isSitup
+      ? (dict.situpPhases[phase as SitupPhase] ?? phase)
+      : (dict.phases[phase as SquatPhase] ?? phase)
+  const phaseBadgeTone = isVerticalJump
+    ? phase === VerticalJumpPhase.FLIGHT || phase === VerticalJumpPhase.LANDING_VALIDATED
       ? 'lime'
-      : phase === SitupPhase.PAUSED_UNCERTAIN || phase === SitupPhase.SUPINE_CALIBRATING
+      : phase === VerticalJumpPhase.PAUSED_UNCERTAIN ||
+          phase === VerticalJumpPhase.STANDING_CALIBRATION
         ? 'cyan'
-        : phase === SitupPhase.WAITING_READINESS
+        : phase === VerticalJumpPhase.WAITING_READINESS
           ? 'amber'
           : ''
-    : phase === SquatPhase.BOTTOM_VALIDATED || phase === SquatPhase.READY_STANDING
-      ? 'lime'
-      : phase === SquatPhase.PAUSED_UNCERTAIN || phase === SquatPhase.CALIBRATING
-        ? 'cyan'
-        : phase === SquatPhase.UNREADY
-          ? 'amber'
-          : ''
+    : isSitup
+      ? phase === SitupPhase.TOP_VALIDATED || phase === SitupPhase.READY_SUPINE
+        ? 'lime'
+        : phase === SitupPhase.PAUSED_UNCERTAIN || phase === SitupPhase.SUPINE_CALIBRATING
+          ? 'cyan'
+          : phase === SitupPhase.WAITING_READINESS
+            ? 'amber'
+            : ''
+      : phase === SquatPhase.BOTTOM_VALIDATED || phase === SquatPhase.READY_STANDING
+        ? 'lime'
+        : phase === SquatPhase.PAUSED_UNCERTAIN || phase === SquatPhase.CALIBRATING
+          ? 'cyan'
+          : phase === SquatPhase.UNREADY
+            ? 'amber'
+            : ''
 
   return (
     <div className="app-shell">
@@ -935,7 +1138,20 @@ export default function App() {
                 aria-pressed={exerciseId === 'situp'}
                 onClick={() => void handleSelectExercise('situp')}
               >
-                {loadingExercise ? dict.loadingExercise : dict.exerciseSitup}
+                {loadingExercise && loadingTargetId === 'situp'
+                  ? dict.loadingExercise
+                  : dict.exerciseSitup}
+              </button>
+              <button
+                type="button"
+                className={`chip-btn ${exerciseId === 'vertical_jump' ? 'active' : ''}`}
+                disabled={source !== null || pendingVideoFile !== null || loadingExercise}
+                aria-pressed={exerciseId === 'vertical_jump'}
+                onClick={() => void handleSelectExercise('vertical_jump')}
+              >
+                {loadingExercise && loadingTargetId === 'vertical_jump'
+                  ? dict.loadingVerticalJump
+                  : dict.exerciseVerticalJump}
               </button>
             </div>
 
@@ -952,7 +1168,16 @@ export default function App() {
                   key={m}
                   type="button"
                   className={`chip-btn ${mode === m ? 'active' : ''}`}
-                  disabled={source !== null || pendingVideoFile !== null}
+                  disabled={
+                    source !== null ||
+                    pendingVideoFile !== null ||
+                    (isVerticalJump && m !== WorkoutMode.UNLIMITED)
+                  }
+                  title={
+                    isVerticalJump && m !== WorkoutMode.UNLIMITED
+                      ? dict.vjumpUnlimitedOnlyNote
+                      : undefined
+                  }
                   onClick={() => controller.setMode(m)}
                 >
                   {label}
@@ -1083,6 +1308,15 @@ export default function App() {
                 />
               )}
 
+              {!pendingVideoFile && source === 'webcam' && !cameraError && !cameraStreamReleased && preWorkoutCountdown !== null && (
+                <div className="vjump-countdown-overlay" role="status" aria-live="assertive">
+                  <div className="vjump-countdown-num tabular">
+                    {preWorkoutCountdown === 'GO' ? dict.vjumpCountdownGo : preWorkoutCountdown}
+                  </div>
+                  <div className="vjump-countdown-label">{dict.vjumpCountdownLabel}</div>
+                </div>
+              )}
+
               {!pendingVideoFile && source === 'webcam' && !cameraError && !cameraStreamReleased && (
                 <div className="stage-top-badges">
                   <span className={`phase-badge ${phaseBadgeTone}`}>
@@ -1130,8 +1364,20 @@ export default function App() {
 
               {!source && !pendingVideoFile && (
                 <div className="stage-empty">
-                  <h1>{isSitup ? dict.situpHeroTitle : dict.heroTitle}</h1>
-                  <p>{isSitup ? dict.situpHeroLead : dict.heroLead}</p>
+                  <h1>
+                    {isVerticalJump
+                      ? dict.vjumpHeroTitle
+                      : isSitup
+                        ? dict.situpHeroTitle
+                        : dict.heroTitle}
+                  </h1>
+                  <p>
+                    {isVerticalJump
+                      ? dict.vjumpHeroLead
+                      : isSitup
+                        ? dict.situpHeroLead
+                        : dict.heroLead}
+                  </p>
                   <div className="stage-cta-row">
                     <button type="button" className="btn-primary" onClick={handleStartWebcam}>
                       {dict.startCamera}
@@ -1150,11 +1396,14 @@ export default function App() {
                   <div className="upload-guide">
                     <strong className="upload-guide-title">{dict.uploadGuideTitle}</strong>
                     <ul className="upload-guide-list">
-                      {(isSitup ? dict.situpUploadGuideSteps : dict.uploadGuideSteps).map(
-                        (stepText) => (
-                          <li key={stepText}>{stepText}</li>
-                        ),
-                      )}
+                      {(isVerticalJump
+                        ? dict.vjumpUploadGuideSteps
+                        : isSitup
+                          ? dict.situpUploadGuideSteps
+                          : dict.uploadGuideSteps
+                      ).map((stepText) => (
+                        <li key={stepText}>{stepText}</li>
+                      ))}
                     </ul>
                   </div>
                 </div>
@@ -1188,14 +1437,24 @@ export default function App() {
             <div className="cue-bar" aria-live="polite">
               <span className={`cue-text ${activeCueTone}`}>
                 {activeCueText ??
-                  (isSitup ? dict.cues.situp_calib_ready : dict.cues.waiting_camera)}
+                  (isVerticalJump
+                    ? dict.cues.vjump_calib_ready
+                    : isSitup
+                      ? dict.cues.situp_calib_ready
+                      : dict.cues.waiting_camera)}
               </span>
-              {!isSitup && kneeAngleDeg !== null && (
+              {!isSitup && !isVerticalJump && kneeAngleDeg !== null && (
                 <span className="status-tag tabular">{Math.round(kneeAngleDeg)}°</span>
               )}
               {isSitup && situpMeas?.trunkElevationDeg !== null && situpMeas?.trunkElevationDeg !== undefined && (
                 <span className="status-tag tabular">
                   +{Math.round(situpMeas.trunkElevationDeg)}°
+                </span>
+              )}
+              {isVerticalJump && vjMeas?.lastEstimatedHeightCm != null && (
+                <span className="status-tag lime tabular">
+                  {vjMeas.lastEstimatedHeightCm}
+                  {vjMeas.lastUncertaintyCm != null ? ` ± ${vjMeas.lastUncertaintyCm}` : ''} cm
                 </span>
               )}
             </div>
@@ -1235,7 +1494,13 @@ export default function App() {
 
               <div className="rom-block">
                 <div className="rom-header">
-                  <span>{isSitup ? dict.situpRomGaugeLabel : dict.depthGaugeLabel}</span>
+                  <span>
+                    {isVerticalJump
+                      ? dict.vjumpFlightGaugeLabel
+                      : isSitup
+                        ? dict.situpRomGaugeLabel
+                        : dict.depthGaugeLabel}
+                  </span>
                   <span className="tabular">{romPct}%</span>
                 </div>
                 <div className="progress-track">
@@ -1247,6 +1512,43 @@ export default function App() {
                   />
                 </div>
               </div>
+
+              {isVerticalJump && (
+                <div className="telemetry-grid" style={{ marginTop: 12 }}>
+                  <div className="telemetry-cell">
+                    <span>{dict.vjumpEstimatedHeightLabel}</span>
+                    <strong className="tabular lime">
+                      {vjMeas?.lastEstimatedHeightCm != null
+                        ? `${vjMeas.lastEstimatedHeightCm}${vjMeas.lastUncertaintyCm != null ? ` ± ${vjMeas.lastUncertaintyCm}` : ''} cm`
+                        : '—'}
+                    </strong>
+                  </div>
+                  <div className="telemetry-cell">
+                    <span>{dict.vjumpBestHeightLabel}</span>
+                    <strong className="tabular">
+                      {vjMeas?.bestEstimatedHeightCm != null
+                        ? `${vjMeas.bestEstimatedHeightCm} cm`
+                        : '—'}
+                    </strong>
+                  </div>
+                  <div className="telemetry-cell">
+                    <span>{dict.vjumpConfidenceLabel}</span>
+                    <strong>
+                      {vjMeas?.lastConfidenceTier
+                        ? dict.vjumpConfidenceLevels[vjMeas.lastConfidenceTier]
+                        : '—'}
+                    </strong>
+                  </div>
+                  <div className="telemetry-cell">
+                    <span>{dict.vjumpFlightDurationLabel}</span>
+                    <strong className="tabular">
+                      {vjMeas?.liveFlightDurationMs != null
+                        ? `${vjMeas.liveFlightDurationMs} ms`
+                        : '—'}
+                    </strong>
+                  </div>
+                </div>
+              )}
 
               {source && (
                 <>
@@ -1311,6 +1613,7 @@ export default function App() {
               isCalibrated={isCalibrated}
               exerciseId={exerciseId}
               situpCalibrationBlockReason={situpMeas?.calibrationBlockReason ?? null}
+              vjumpCalibrationBlockReason={vjMeas?.calibrationBlockReason ?? null}
               dict={dict}
             />
 
@@ -1321,9 +1624,27 @@ export default function App() {
               <div className="guide-card">
                 <SetupGuideSvg exerciseId={exerciseId} />
                 <ul className="guide-list">
-                  <li>{isSitup ? dict.situpGuideTip1 : dict.guideTip1}</li>
-                  <li>{isSitup ? dict.situpGuideTip2 : dict.guideTip2}</li>
-                  <li>{isSitup ? dict.situpGuideTip3 : dict.guideTip3}</li>
+                  <li>
+                    {isVerticalJump
+                      ? dict.vjumpGuideTip1
+                      : isSitup
+                        ? dict.situpGuideTip1
+                        : dict.guideTip1}
+                  </li>
+                  <li>
+                    {isVerticalJump
+                      ? dict.vjumpGuideTip2
+                      : isSitup
+                        ? dict.situpGuideTip2
+                        : dict.guideTip2}
+                  </li>
+                  <li>
+                    {isVerticalJump
+                      ? dict.vjumpGuideTip3
+                      : isSitup
+                        ? dict.situpGuideTip3
+                        : dict.guideTip3}
+                  </li>
                 </ul>
               </div>
             </section>
@@ -1369,7 +1690,22 @@ export default function App() {
                         : '—'}
                     </strong>
                   </div>
-                  {isSitup ? (
+                  {isVerticalJump ? (
+                    <>
+                      <div className="telemetry-cell">
+                        <span>{dict.angleLabel}</span>
+                        <strong className="tabular">
+                          {vjMeas?.kneeAngleDeg != null ? `${vjMeas.kneeAngleDeg.toFixed(1)}°` : '—'}
+                        </strong>
+                      </div>
+                      <div className="telemetry-cell">
+                        <span>{dict.vjumpCameraTiltLabel}</span>
+                        <strong className="tabular">
+                          {vjMeas?.cameraTiltDeg != null ? `${vjMeas.cameraTiltDeg.toFixed(1)}°` : '—'}
+                        </strong>
+                      </div>
+                    </>
+                  ) : isSitup ? (
                     <>
                       <div className="telemetry-cell">
                         <span>{dict.situpTrunkAngleLabel}</span>
