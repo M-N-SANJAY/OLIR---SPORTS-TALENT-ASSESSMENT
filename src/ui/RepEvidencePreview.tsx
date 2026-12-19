@@ -31,18 +31,8 @@ interface RepEvidencePreviewProps {
   unscoredReason?: UnscoredEvidenceReason | null
   trackingLossEndTimestampMs?: number | null
   situpMetricPill?: string | null
-  vjumpMetricPill?: string | null
   dict: TranslationDictionary
 }
-
-const EVIDENCE_FOOT_EDGES: readonly (readonly [number, number])[] = [
-  [27, 29],
-  [27, 31],
-  [29, 31],
-  [28, 30],
-  [28, 32],
-  [30, 32],
-]
 
 interface OverlayDrawOptions {
   exerciseId: ExerciseId
@@ -59,7 +49,6 @@ interface OverlayDrawOptions {
   targetLabel: string
   measuredLabel: string
   situpMetricPill: string | null
-  vjumpMetricPill: string | null
 }
 
 function getJoint(pose: readonly CompactPoseJoint[], idx: number): CompactPoseJoint | undefined {
@@ -156,23 +145,6 @@ function drawEvidenceOverlay(
     ctx.stroke()
   }
 
-  if (opts.exerciseId === 'vertical_jump') {
-    for (const [aIdx, bIdx] of EVIDENCE_FOOT_EDGES) {
-      const a = byIdx.get(aIdx)
-      const b = byIdx.get(bIdx)
-      if (!a || !b || Math.min(a.vis, b.vis) < 0.45) continue
-      ctx.strokeStyle = opts.isFaultCard
-        ? opts.isUnscored
-          ? 'rgba(77, 201, 255, 0.9)'
-          : 'rgba(255, 176, 32, 0.92)'
-        : 'rgba(200, 255, 46, 0.9)'
-      ctx.beginPath()
-      ctx.moveTo(a.x * width, a.y * height)
-      ctx.lineTo(b.x * width, b.y * height)
-      ctx.stroke()
-    }
-  }
-
   // Draw joint markers.
   for (const j of pose) {
     if (j.idx === BLAZEPOSE.NOSE) continue
@@ -193,14 +165,12 @@ function drawEvidenceOverlay(
   const pillText =
     opts.isFaultCard && opts.trackingLossWindowText
       ? opts.trackingLossWindowText
-      : opts.exerciseId === 'vertical_jump' && opts.vjumpMetricPill
-        ? opts.vjumpMetricPill
-        : opts.exerciseId === 'situp' && opts.situpMetricPill
-          ? opts.situpMetricPill
-          : opts.isFaultCard &&
-              opts.faultSelectionReason === EvidenceSelectionReason.ASCENT_REVERSAL_PEAK
-            ? `${opts.measuredLabel} ${Math.round(opts.minKneeAngleDeg)}°`
-            : `${opts.measuredLabel} ${opts.measuredRatio.toFixed(2)} · ${opts.targetLabel} ${opts.targetDepthRatio.toFixed(2)} · ${Math.round(opts.minKneeAngleDeg)}°`
+      : opts.exerciseId === 'situp' && opts.situpMetricPill
+        ? opts.situpMetricPill
+        : opts.isFaultCard &&
+            opts.faultSelectionReason === EvidenceSelectionReason.ASCENT_REVERSAL_PEAK
+          ? `${opts.measuredLabel} ${Math.round(opts.minKneeAngleDeg)}°`
+          : `${opts.measuredLabel} ${opts.measuredRatio.toFixed(2)} · ${opts.targetLabel} ${opts.targetDepthRatio.toFixed(2)} · ${Math.round(opts.minKneeAngleDeg)}°`
 
   ctx.save()
   ctx.font = '600 10px sans-serif'
@@ -298,7 +268,6 @@ export function RepEvidencePreview({
   unscoredReason = null,
   trackingLossEndTimestampMs = null,
   situpMetricPill = null,
-  vjumpMetricPill = null,
   dict,
 }: RepEvidencePreviewProps) {
   const [showOverlay, setShowOverlay] = useState(true)
@@ -411,7 +380,6 @@ export function RepEvidencePreview({
             targetLabel: dict.evidenceTargetLabel,
             measuredLabel: dict.evidenceMeasuredLabel,
             situpMetricPill,
-            vjumpMetricPill,
           }
         : null
 
@@ -433,7 +401,6 @@ export function RepEvidencePreview({
             targetLabel: dict.evidenceTargetLabel,
             measuredLabel: dict.evidenceMeasuredLabel,
             situpMetricPill,
-            vjumpMetricPill,
           }
         : null
 
@@ -471,7 +438,6 @@ export function RepEvidencePreview({
     faultSelectionReason,
     lossWindowText,
     situpMetricPill,
-    vjumpMetricPill,
     dict.evidenceTargetLabel,
     dict.evidenceMeasuredLabel,
   ])
@@ -514,9 +480,7 @@ export function RepEvidencePreview({
             <span>
               {exerciseId === 'situp'
                 ? dict.situpEvidencePeakFrameTitle
-                : exerciseId === 'vertical_jump'
-                  ? dict.vjumpEvidenceApexFrameTitle
-                  : dict.evidenceMaxDepthFrameTitle}
+                : dict.evidenceMaxDepthFrameTitle}
             </span>
             <strong className="tabular">{formatTimestampMs(maxDepthTimestampMs)}</strong>
           </figcaption>
@@ -574,9 +538,7 @@ export function RepEvidencePreview({
           >
             {exerciseId === 'situp'
               ? dict.situpEvidenceSeekPeakBtn
-              : exerciseId === 'vertical_jump'
-                ? dict.vjumpEvidenceSeekApexBtn
-                : dict.evidenceSeekMaxDepthBtn}
+              : dict.evidenceSeekMaxDepthBtn}
           </button>
           {showFaultFrame && faultTimestampMs !== null && (
             <button

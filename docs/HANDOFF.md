@@ -1,7 +1,7 @@
 # ஒளிர் (OLIR) — Conversation & Phase Handoff Record
 
-**Last Updated:** 2026-12-20 (Phase 5 Vertical Jump Assessment Engine)  
-**Current Phase:** `Phase 5 Complete (Vertical Jump Engine — 143/143 Automated Tests; Synthetic Physics-Tested Only; Real-Video Wall-Reach Validation Pending)`  
+**Last Updated:** 2026-12-20 (Phase 6A — Safe Retirement of Vertical Jump)  
+**Current Phase:** `Phase 6A Complete (Vertical Jump Safely Retired; Squat & Sit-up Active — 10 Test Suites, 114/114 Tests; Push-up Reserved Last)`  
 **Canonical Workspace:** `C:\dev\olir`  
 **Workflow Mode:** One active developer, strictly sequential, zero parallel agents/subagents/swarms/worktrees.  
 **Official Brand & Typography:** **ஒளிர்** (Tamil) / **OLIR** (English/Latin) · **Anek Tamil Variable** (`@fontsource-variable/anek-tamil@5.3.1`) & **Anek Latin Variable** (`@fontsource-variable/anek-latin@5.3.1`), bundled locally via Vite for offline rendering.  
@@ -66,15 +66,18 @@
     - **State Machine & Uploaded Consistency (`verticalJumpStateMachine.ts`, `verticalJumpUploadedAnalyzer.ts`, `verticalJumpExerciseModule.ts`):** Sliding standing calibration (`>= 750 ms`, `20` frames or `8` low-FPS), time-based countermovement exit hold (`>= 180 ms`) so natural upright extension into takeoff never triggers premature rejection, frame-1 bilateral takeoff snapshot symmetry (ensuring clean jumps preserve `equalHeightAssumed: true`), phase-scoped `PAUSED_UNCERTAIN` tracking bridges (`260 / 75 / 140 ms`), explicit rejection of knee bends, calf raises, single-foot hops, walking/stepping, uneven takeoff (`> 95 ms`), tuck jumps (`< 105°`), excessive horizontal drift (`> 0.28`), severe equal-height violations, unstable landings, and incomplete landings (re-hop / stall / clip-end), plus 3-tier uploaded standing baseline discovery (`STANDING_LEAD_IN`, `RECOVERED_UPRIGHT_HOLD`, `INTER_REP_UPRIGHT_PLATEAUS`), walk-in exclusion, and `openingPartialSkipped`.
     - **UI, Countdown, Analytics & EN/TA Wiring:** Added `INSUFFICIENT_HEADROOM` & `BOTH_FEET_NOT_VISIBLE` to `VideoFailureReason`, 100%-parity EN/TA dictionary keys (preserving exact **OLIR** / **ஒளிர்**), `Vertical Jump` selector enforcing `WorkoutMode.UNLIMITED`, centered `3 → 2 → 1 → GO` pre-workout countdown overlay gating attempt scoring until `0`, floor/headroom SVG guide, heel/toe overlay edges, `cm` Y-axis timeline with `± uncertaintyCm` whiskers (never plotting `0 cm` as a fake valid jump), honest summary stats (`'—'` when zero scored jumps exist), and live height/confidence/flight/tilt readouts.
     - **Tests (`tests/synthetic/verticalJumpGenerator.ts`, `tests/verticalJumpEngine.test.ts`):** Added Newtonian ballistic 33-landmark synthetic generator and 29 deterministic tests (1 independent physics check + all 28 required scenarios); updated only test #6 in `tests/exerciseContract.test.ts` (`vertical_jump:true`, `short_run` unavailable). Total suite: **11 test files, 143/143 passed**.
-- **Current blocker:** None for code. Phase 5 is complete and committed locally; real-video wall-reach validation is pending.
+  - Milestone 15 (Phase 5.1 Reliability Patch + Phase 6A Safe Retirement of Vertical Jump):
+    - Phase 5.1 (`d9e316e`) stabilized active-cycle viewpoint scaling, elevated-jump top-edge headroom handling, and pause-onset `faultPose` capture (`149/149` synthetic tests passing). Real-world re-testing of three uploaded videos repeatedly produced the same failures, so Vertical Jump was discontinued for the hackathon release to protect schedule and reliability.
+    - **Phase 6A removal (without reverting `380d2f9` / `d9e316e` wholesale):** Removed `'vertical_jump'` from `EXERCISE_IDS` (`contract.ts`), `defaultExerciseRegistry` (`registry.ts`), `VideoFailureReason` (`INSUFFICIENT_HEADROOM`, `BOTH_FEET_NOT_VISIBLE`), EN/TA dictionaries & types (preserving 100% parity and exact **OLIR** / **ஒளிர்**), `.vjump-countdown-*` CSS, and Vertical Jump branches from `App.tsx`, `PoseStageCanvas.tsx`, `ReadinessChecklist.tsx`, `SetupGuideSvg.tsx`, `RepEvidencePreview.tsx`, `RepTimelineSvg.tsx`, and `SessionResultsView.tsx`. Deleted all 11 Vertical-Jump-only files (`src/exercises/verticalJump/*`, `tests/verticalJumpEngine.test.ts`, `tests/synthetic/verticalJumpGenerator.ts`).
+    - **Generic architecture preserved:** Kept `ExerciseModule`, lazy `createExerciseRegistry` / `defaultExerciseRegistry`, dynamic exercise loading with `loadingTargetId: ExerciseId | null`, `getExerciseLabel`, registry-driven exercise selector (exposing strictly **Squat** and **Sit-up**), and `supportedModes` gating ready for a future third tracker (**Push-up**, planned last — not implemented now). Protected Squat, Sit-up, MediaPipe, uploaded-video analyzer, `WorkoutSessionController`, camera/PWA, IndexedDB, and local Anek fonts remain intact.
+    - Updated `tests/exerciseContract.test.ts` test #6 to assert `['squat:true', 'situp:true', 'short_run:false']`, strictly `['squat', 'situp']` available, and zero `verticalJump` / `vertical_jump` references in `registry.ts`.
+- **Current blocker:** None. Clean two-exercise product foundation (**Squat** and **Sit-up**) is ready for the next approved phase.
 - **Next highest-value task:**
-  1. Test Vertical Jump live webcam & uploaded-video workflows on Windows laptop (`i3-10110U`) and Samsung Galaxy M15 against real jumps (including wall/tape reach reference deltas, calf raises, tuck jumps, single-foot hops, tight headroom, and frontal view).
-  2. Proceed with next approved roadmap phase (e.g., real-device validation benchmarks, Short Run feasibility gate, bundle optimization, or Sarvam audio integration).
-  3. Optionally run `$env:SARVAM_API_KEY="..."; npm run generate:audio` locally (never paste the key into Antigravity).
-- **Deferred features (preserved in `docs/REQUIREMENTS_TRACEABILITY.md`):** Short Run (`REQ-017`), Rule-based sports recommendations UI (`REQ-029`), Cloud Neon DB/sync, Leaderboards, Trainer review workflow, Sarvam audio generation.
+  1. Proceed with the next approved product phase (e.g., Phase 7 / remaining product phases, keeping Push-up as the final exercise phase).
+  2. Optionally run `$env:SARVAM_API_KEY="..."; npm run generate:audio` locally (never paste the key into Antigravity).
+- **Deferred / Retired features (preserved in `docs/REQUIREMENTS_TRACEABILITY.md`):** Vertical Jump (`REQ-015` — retired in Phase 6A after repeated real-video failures), Short Run (`REQ-017`), Push-up (planned final third tracker), Rule-based sports recommendations UI (`REQ-029`), Cloud Neon DB/sync, Leaderboards, Trainer review workflow, Sarvam audio generation.
 - **Known limitations:**
-  - **Vertical Jump real-world accuracy is NOT validated:** Height estimates use flight time (`h = g × t² / 8`) verified strictly on deterministic synthetic ballistic trajectories (`tests/verticalJumpEngine.test.ts`, 29 tests). Equal-CoM-height assumptions weaken on bent-knee touchdowns, diagonal perspectives, low FPS (`< 20 FPS`), foot occlusion, or tilted cameras; do **not** claim laboratory-grade or real-world jump-height MAE until measured against wall/tape reach or force-plate references on physical devices.
-  - Pre-workout `3 → 2 → 1 → GO` countdown gates attempt scoring during the live webcam timer window, whereas uploaded videos score directly after standing baseline discovery.
+  - **Vertical Jump retired (Phase 6A):** Removed from active release after repeated failures on three real uploaded videos despite Phase 5.1 fixes. Historical commits remain in Git (`380d2f9`, `d9e316e`).
   - Sit-up formal 16-clip FAR/FRR benchmark and live FPS/latency telemetry remain unmeasured beyond user spot verification on laptop & Samsung M15.
   - Single real frontal 15-FPS clip (`frontalSixSquats15fps.json`) and portrait VFR clip (`portraitBorderlineSevenSquatsVfr.json`) are validated for **squats**, not yet benchmarked across diverse athletes, clothing, lighting, or diagonal/side real videos — do not claim general real-world accuracy from synthetic tests plus two clips.
   - **No general accuracy, FPS, or latency figures are claimed yet** — measure directly from the live browser telemetry drawer on target hardware.
@@ -84,10 +87,9 @@
 
 ## 2. Automated Verification Log (Latest Run)
 
-- `npm run lint` (`oxlint`): **0 warnings and 0 errors** (69 files, 116 rules).
+- `npm run lint` (`oxlint`): **0 warnings and 0 errors** (59 files, 116 rules).
 - `npx tsc -b --noEmit` (via `npm run build`): **exit 0**.
-- `npm test` (`vitest run`): **11 test files, 143/143 passed** (114 prior tests + 29 new Phase 5 Vertical Jump tests; only test #6 in `exerciseContract.test.ts` updated for `vertical_jump:true`):
-  - `tests/verticalJumpEngine.test.ts` (`29` tests — new in Phase 5)
+- `npm test` (`vitest run`): **10 test files, 114/114 passed** (Squat suites `57/57`, Sit-up suite `18/18`, Contract/Lifecycle/PWA/Readiness/i18n `39/39`):
   - `tests/uploadedVideoAnalysis.test.ts` (`19` tests — untouched)
   - `tests/situpEngine.test.ts` (`18` tests — untouched)
   - `tests/phaseBJudgingAndEvidence.test.ts` (`15` tests — untouched)
@@ -96,10 +98,13 @@
   - `tests/phaseCFinalValidation.test.ts` (`11` tests — untouched)
   - `tests/workoutLifecycleRegression.test.ts` (`9` tests — untouched)
   - `tests/readinessAndCoaching.test.ts` (`6` tests — untouched)
-  - `tests/exerciseContract.test.ts` (`6` tests — test #6 updated for `vertical_jump:true`)
+  - `tests/exerciseContract.test.ts` (`6` tests — test #6 updated for `['squat', 'situp']` available)
   - `tests/analyticsAndI18n.test.ts` (`4` tests — untouched)
-- `npm run build` (`tsc -b && vite build`): **exit 0** (`vite v8.4.4`, 71 modules transformed, `1.07s`, `PWA v2.0.0`, `mode generateSW`, `precache 19 entries (1019.04 KiB)`, `dist/manifest.webmanifest`, `dist/sw.js`, `dist/workbox-835c8c05.js`). `dist/` secret scan (`SARVAM_API_KEY|VITE_SARVAM|api-subscription-key|DATABASE_URL`): **CLEAN**.
-- Lazy-chunk isolation check (`maxUnevenTakeoffDeltaMs`, `postureWarnKneeDiffDeg`, `standingFootSpanRatio`, `9.80665`): all 4 **`inMain: false, inLazy: true`**.
+- `npm run build` (`tsc -b && vite build`): **exit 0** (`vite v8.4.4`, 63 modules transformed, `629ms`, `PWA v2.0.0`, `mode generateSW`, `precache 18 entries (922.07 KiB)`, `dist/manifest.webmanifest`, `dist/sw.js`, `dist/workbox-835c8c05.js`).
+  - `dist/assets/index-BhAJtazo.js`: **`621,905 B` (`621.90 kB`) raw | `179.01 kB` gzip**.
+  - `dist/assets/situpExerciseModule-BtjNiajF.js`: **`57,715 B` (`57.71 kB`) raw | `13.44 kB` gzip**.
+  - `dist/assets/index-BtOjMxpk.css`: **`24,873 B` (`24.87 kB`) raw | `7.82 kB` gzip**.
+  - **Zero** `verticalJumpExerciseModule-*.js` chunk emitted.
 - `squat-stable-e9c1b18` tag verified unchanged at `e9c1b18e74ee7815c6bfc308e67556b062886178`.
 
 #### Phase 5 Build & Asset Delta (vs Phase 4 at `d1466c0`)

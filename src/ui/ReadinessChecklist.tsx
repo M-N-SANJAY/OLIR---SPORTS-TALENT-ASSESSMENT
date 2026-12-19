@@ -1,6 +1,5 @@
 import type { ExerciseId } from '../exercises/contract'
 import type { SitupCalibrationBlockReason } from '../exercises/situp/situpTypes'
-import type { VerticalJumpCalibrationBlockReason } from '../exercises/verticalJump/verticalJumpTypes'
 import { ReadinessGateId, type ReadinessEvaluation } from '../exercises/types'
 import type { TranslationDictionary } from '../i18n/types'
 
@@ -11,7 +10,6 @@ interface ReadinessChecklistProps {
   dict: TranslationDictionary
   exerciseId?: ExerciseId
   situpCalibrationBlockReason?: SitupCalibrationBlockReason
-  vjumpCalibrationBlockReason?: VerticalJumpCalibrationBlockReason
 }
 
 const ORDERED_GATES: readonly ReadinessGateId[] = [
@@ -30,26 +28,16 @@ export function ReadinessChecklist({
   dict,
   exerciseId = 'squat',
   situpCalibrationBlockReason = null,
-  vjumpCalibrationBlockReason = null,
 }: ReadinessChecklistProps) {
   const allOk = readiness?.allPassed ?? false
   const calibPct = Math.round(calibrationProgress * 100)
   const isSitup = exerciseId === 'situp'
-  const isVerticalJump = exerciseId === 'vertical_jump'
-  const calibTitle = isSitup
-    ? dict.situpCalibrationTitle
-    : isVerticalJump
-      ? dict.vjumpCalibrationTitle
-      : dict.calibrationTitle
+  const calibTitle = isSitup ? dict.situpCalibrationTitle : dict.calibrationTitle
   const calibHint = isSitup
     ? situpCalibrationBlockReason
       ? dict.situpCalibrationBlockReasons[situpCalibrationBlockReason]
       : dict.situpCalibrationHint
-    : isVerticalJump
-      ? vjumpCalibrationBlockReason
-        ? dict.vjumpCalibrationBlockReasons[vjumpCalibrationBlockReason]
-        : dict.vjumpCalibrationHint
-      : dict.calibrationHint
+    : dict.calibrationHint
 
   return (
     <section className="panel" aria-label={dict.readinessTitle}>
@@ -70,9 +58,7 @@ export function ReadinessChecklist({
                 {id === ReadinessGateId.VIEWPOINT_SUITABLE
                   ? isSitup
                     ? dict.situpViewpointGate
-                    : isVerticalJump
-                      ? dict.vjumpViewpointGate
-                      : dict.gates[id]
+                    : dict.gates[id]
                   : dict.gates[id]}
               </span>
             </li>

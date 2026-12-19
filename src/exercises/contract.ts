@@ -12,7 +12,7 @@ import type {
   WorkoutMode,
 } from './types'
 
-export const EXERCISE_IDS = ['squat', 'situp', 'vertical_jump', 'short_run'] as const
+export const EXERCISE_IDS = ['squat', 'situp', 'short_run'] as const
 export type ExerciseId = (typeof EXERCISE_IDS)[number]
 
 export type TrackingPauseReason =

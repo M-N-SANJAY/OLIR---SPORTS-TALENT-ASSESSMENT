@@ -8,11 +8,6 @@ import {
   isSitupAttemptRecord,
   type SitupAttemptRecord,
 } from '../exercises/situp/situpTypes'
-import {
-  computeVerticalJumpSummaryStats,
-  isVerticalJumpAttemptRecord,
-  type VerticalJumpAttemptRecord,
-} from '../exercises/verticalJump/verticalJumpTypes'
 import type { RepAttemptRecord } from '../exercises/types'
 import type { TranslationDictionary } from '../i18n/types'
 import { RepTimelineSvg } from './RepTimelineSvg'
@@ -21,18 +16,17 @@ type AnyStoredSession = StoredWorkoutSession<ExerciseAttemptBase>
 
 function isTimelineAttempt(
   attempt: ExerciseAttemptBase,
-): attempt is RepAttemptRecord | SitupAttemptRecord | VerticalJumpAttemptRecord {
+): attempt is RepAttemptRecord | SitupAttemptRecord {
   return (
-    isVerticalJumpAttemptRecord(attempt) ||
     isSitupAttemptRecord(attempt) ||
     ('depthTier' in attempt && 'minKneeAngleDeg' in attempt && 'minDescentRatio' in attempt)
   )
 }
 
 function getExerciseLabel(exerciseId: string, dict: TranslationDictionary): string {
-  if (exerciseId === 'vertical_jump') return dict.exerciseVerticalJump
   if (exerciseId === 'situp') return dict.exerciseSitup
-  return dict.exerciseSquat
+  if (!exerciseId || exerciseId === 'squat') return dict.exerciseSquat
+  return exerciseId
 }
 
 interface SessionResultsViewProps {
@@ -63,14 +57,7 @@ export function SessionResultsView({
   const videoAnalysis = session?.videoAnalysis
   const isFailedUpload = Boolean(videoAnalysis && videoAnalysis.analysisStatus !== 'COMPLETED')
   const isSitupSession = session?.exerciseId === 'situp'
-  const isVJumpSession = session?.exerciseId === 'vertical_jump'
-  const vjumpStats =
-    session && isVJumpSession ? computeVerticalJumpSummaryStats(session.attempts) : null
-  const guideSteps = isVJumpSession
-    ? dict.vjumpUploadGuideSteps
-    : isSitupSession
-      ? dict.situpUploadGuideSteps
-      : dict.uploadGuideSteps
+  const guideSteps = isSitupSession ? dict.situpUploadGuideSteps : dict.uploadGuideSteps
 
   return (
     <div className="results-layout">
@@ -99,7 +86,8 @@ export function SessionResultsView({
               </div>
               {videoAnalysis.failureReason && (
                 <p style={{ margin: '6px 0 12px', fontSize: 14, color: '#f3f5f8' }}>
-                  {dict.videoFailureExplanations[videoAnalysis.failureReason]}
+                  {dict.videoFailureExplanations[videoAnalysis.failureReason] ??
+                    videoAnalysis.failureReason}
                 </p>
               )}
               <div className="upload-guide">
@@ -115,106 +103,48 @@ export function SessionResultsView({
 
           {videoAnalysis && !isFailedUpload && videoAnalysis.openingPartialSkipped && (
             <div className="notice-banner cyan" role="status">
-              {isVJumpSession
-                ? dict.vjumpOpeningPartialSkippedNote
-                : isSitupSession
-                  ? dict.situpOpeningPartialSkippedNote
-                  : dict.openingPartialSkippedNote}
+              {isSitupSession
+                ? dict.situpOpeningPartialSkippedNote
+                : dict.openingPartialSkippedNote}
             </div>
           )}
 
-          {isVJumpSession && vjumpStats ? (
-            <>
-              <div className="stats-strip">
-                <div className="metric-card">
-                  <span>{dict.vjumpBestHeightLabel}</span>
-                  <strong className="lime tabular">
-                    {isFailedUpload || vjumpStats.bestHeightCm === null
-                      ? '—'
-                      : `${vjumpStats.bestHeightCm} cm`}
-                  </strong>
-                </div>
-                <div className="metric-card">
-                  <span>{dict.vjumpMeanHeightLabel}</span>
-                  <strong className="tabular">
-                    {isFailedUpload || vjumpStats.meanHeightCm === null
-                      ? '—'
-                      : `${vjumpStats.meanHeightCm} cm`}
-                  </strong>
-                </div>
-                <div className="metric-card">
-                  <span>{dict.vjumpBestFlightLabel}</span>
-                  <strong className="tabular">
-                    {isFailedUpload || vjumpStats.bestFlightDurationMs === null
-                      ? '—'
-                      : `${vjumpStats.bestFlightDurationMs} ms`}
-                  </strong>
-                </div>
-                <div className="metric-card">
-                  <span>{dict.vjumpScoredCountLabel}</span>
-                  <strong className="tabular">
-                    {isFailedUpload ? '—' : vjumpStats.scoredJumps}
-                  </strong>
-                </div>
-                <div className="metric-card">
-                  <span>{dict.rejectedLabel}</span>
-                  <strong className="amber tabular">
-                    {isFailedUpload ? '—' : vjumpStats.invalidAttempts}
-                  </strong>
-                </div>
-                <div className="metric-card">
-                  <span>{dict.unscoredLabel}</span>
-                  <strong className="tabular">
-                    {isFailedUpload ? '—' : vjumpStats.unscoredCount}
-                  </strong>
-                </div>
-              </div>
-              <p className="muted-note">
-                {vjumpStats.scoredJumps === 0
-                  ? dict.vjumpNoScoredHeightNote
-                  : dict.vjumpEqualHeightNote}
-              </p>
-            </>
-          ) : (
-            <>
-              <div className="stats-strip">
-                <div className="metric-card">
-                  <span>{dict.validRepsLabel}</span>
-                  <strong className="lime tabular">
-                    {isFailedUpload ? '—' : session.metrics.validReps}
-                  </strong>
-                </div>
-                <div className="metric-card">
-                  <span>{dict.rejectedLabel}</span>
-                  <strong className="amber tabular">
-                    {isFailedUpload ? '—' : session.metrics.invalidReps}
-                  </strong>
-                </div>
-                <div className="metric-card">
-                  <span>{dict.avgValidDurLabel}</span>
-                  <strong className="tabular">{formatSeconds(session.metrics.avgValidDurationMs)}</strong>
-                </div>
-                <div className="metric-card">
-                  <span>{dict.fastestValidLabel}</span>
-                  <strong className="tabular">{formatSeconds(session.metrics.fastestValidMs)}</strong>
-                </div>
-                <div className="metric-card">
-                  <span>{dict.slowestValidLabel}</span>
-                  <strong className="tabular">{formatSeconds(session.metrics.slowestValidMs)}</strong>
-                </div>
-                <div className="metric-card">
-                  <span>{dict.consistencyLabel}</span>
-                  <strong className="tabular">
-                    {session.metrics.tempoConsistencyPct === null
-                      ? '—'
-                      : `${session.metrics.tempoConsistencyPct}%`}
-                  </strong>
-                </div>
-              </div>
+          <div className="stats-strip">
+            <div className="metric-card">
+              <span>{dict.validRepsLabel}</span>
+              <strong className="lime tabular">
+                {isFailedUpload ? '—' : session.metrics.validReps}
+              </strong>
+            </div>
+            <div className="metric-card">
+              <span>{dict.rejectedLabel}</span>
+              <strong className="amber tabular">
+                {isFailedUpload ? '—' : session.metrics.invalidReps}
+              </strong>
+            </div>
+            <div className="metric-card">
+              <span>{dict.avgValidDurLabel}</span>
+              <strong className="tabular">{formatSeconds(session.metrics.avgValidDurationMs)}</strong>
+            </div>
+            <div className="metric-card">
+              <span>{dict.fastestValidLabel}</span>
+              <strong className="tabular">{formatSeconds(session.metrics.fastestValidMs)}</strong>
+            </div>
+            <div className="metric-card">
+              <span>{dict.slowestValidLabel}</span>
+              <strong className="tabular">{formatSeconds(session.metrics.slowestValidMs)}</strong>
+            </div>
+            <div className="metric-card">
+              <span>{dict.consistencyLabel}</span>
+              <strong className="tabular">
+                {session.metrics.tempoConsistencyPct === null
+                  ? '—'
+                  : `${session.metrics.tempoConsistencyPct}%`}
+              </strong>
+            </div>
+          </div>
 
-              <p className="muted-note">{dict.validOnlyNote}</p>
-            </>
-          )}
+          <p className="muted-note">{dict.validOnlyNote}</p>
 
           <div className="results-two-col">
             <RepTimelineSvg
@@ -358,23 +288,9 @@ export function SessionResultsView({
                   <span className="status-tag" style={{ marginRight: 8 }}>
                     {getExerciseLabel(item.exerciseId, dict)}
                   </span>
-                  {item.exerciseId === 'vertical_jump' ? (
-                    (() => {
-                      const stats = computeVerticalJumpSummaryStats(item.attempts)
-                      return (
-                        <strong className="tabular" style={{ color: '#c8ff2e' }}>
-                          {stats.bestHeightCm !== null
-                            ? `${stats.bestHeightCm} cm`
-                            : '—'}{' '}
-                          ({stats.validJumps})
-                        </strong>
-                      )
-                    })()
-                  ) : (
-                    <strong className="tabular" style={{ color: '#c8ff2e' }}>
-                      {item.metrics.validReps} {dict.validRepsLabel}
-                    </strong>
-                  )}{' '}
+                  <strong className="tabular" style={{ color: '#c8ff2e' }}>
+                    {item.metrics.validReps} {dict.validRepsLabel}
+                  </strong>{' '}
                   <span className="muted-note">
                     · {item.metrics.invalidReps} {dict.rejectedLabel} ·{' '}
                     {formatClock(item.workoutDurationMs)}

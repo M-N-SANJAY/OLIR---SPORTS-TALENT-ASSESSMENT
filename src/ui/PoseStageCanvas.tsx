@@ -6,7 +6,6 @@ import {
 } from '../cv/cameraLifecycle'
 import { MediaPipePoseProvider } from '../cv/poseProvider'
 import { SitupPhase } from '../exercises/situp/situpTypes'
-import { VerticalJumpPhase } from '../exercises/verticalJump/verticalJumpTypes'
 import {
   SquatPhase,
   type Point3D,
@@ -48,15 +47,6 @@ interface PoseStageCanvasProps {
   onCameraReacquiringChange?: (reacquiring: boolean) => void
 }
 
-const FOOT_EDGES: readonly (readonly [number, number])[] = [
-  [27, 29],
-  [27, 31],
-  [29, 31],
-  [28, 30],
-  [28, 32],
-  [30, 32],
-]
-
 function drawOverlay(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -73,17 +63,11 @@ function drawOverlay(
     phase === SquatPhase.BOTTOM_VALIDATED ||
     phase === SquatPhase.READY_STANDING ||
     phase === SitupPhase.TOP_VALIDATED ||
-    phase === SitupPhase.READY_SUPINE ||
-    phase === VerticalJumpPhase.FLIGHT ||
-    phase === VerticalJumpPhase.LANDING_VALIDATED
+    phase === SitupPhase.READY_SUPINE
       ? '#c8ff2e'
-      : phase === SquatPhase.PAUSED_UNCERTAIN ||
-          phase === SitupPhase.PAUSED_UNCERTAIN ||
-          phase === VerticalJumpPhase.PAUSED_UNCERTAIN
+      : phase === SquatPhase.PAUSED_UNCERTAIN || phase === SitupPhase.PAUSED_UNCERTAIN
         ? '#4dc9ff'
-        : phase === SquatPhase.UNREADY ||
-            phase === SitupPhase.WAITING_READINESS ||
-            phase === VerticalJumpPhase.WAITING_READINESS
+        : phase === SquatPhase.UNREADY || phase === SitupPhase.WAITING_READINESS
           ? '#ffb020'
           : '#f3f5f8'
 
@@ -111,19 +95,6 @@ function drawOverlay(
       (isRightActiveEdge && (activeLeg === 'R' || activeLeg === 'BOTH'))
 
     ctx.strokeStyle = highlighted ? accent : 'rgba(243, 245, 248, 0.55)'
-    ctx.beginPath()
-    ctx.moveTo(a.x * width, a.y * height)
-    ctx.lineTo(b.x * width, b.y * height)
-    ctx.stroke()
-  }
-
-  // Foot segments (heel/toe) drawn only when clearly visible (helps vertical jump verification).
-  ctx.strokeStyle = 'rgba(200, 255, 46, 0.75)'
-  for (const [aIdx, bIdx] of FOOT_EDGES) {
-    const a = landmarks[aIdx]
-    const b = landmarks[bIdx]
-    if (!a || !b) continue
-    if (Math.min(a.visibility ?? 0, b.visibility ?? 0) < 0.45) continue
     ctx.beginPath()
     ctx.moveTo(a.x * width, a.y * height)
     ctx.lineTo(b.x * width, b.y * height)

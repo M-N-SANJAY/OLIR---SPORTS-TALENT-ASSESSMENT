@@ -10,15 +10,11 @@ import {
   isSitupAttemptRecord,
   type SitupAttemptRecord,
 } from '../exercises/situp/situpTypes'
-import {
-  isVerticalJumpAttemptRecord,
-  type VerticalJumpAttemptRecord,
-} from '../exercises/verticalJump/verticalJumpTypes'
 import { DepthQuality, RepOutcome, type RepAttemptRecord } from '../exercises/types'
 import type { TranslationDictionary } from '../i18n/types'
 import { RepEvidencePreview } from './RepEvidencePreview'
 
-type AnyTimelineAttempt = RepAttemptRecord | SitupAttemptRecord | VerticalJumpAttemptRecord
+type AnyTimelineAttempt = RepAttemptRecord | SitupAttemptRecord
 
 interface RepTimelineSvgProps {
   attempts: readonly AnyTimelineAttempt[]
@@ -28,9 +24,6 @@ interface RepTimelineSvgProps {
 }
 
 function getAttemptQuality(a: AnyTimelineAttempt): DepthQuality {
-  if (isVerticalJumpAttemptRecord(a)) {
-    return DepthQuality.NOT_APPLICABLE
-  }
   if (isSitupAttemptRecord(a)) {
     return a.evidence?.repQuality ?? a.repQuality ?? DepthQuality.NOT_APPLICABLE
   }
@@ -38,9 +31,6 @@ function getAttemptQuality(a: AnyTimelineAttempt): DepthQuality {
 }
 
 function getAttemptPeakMs(a: AnyTimelineAttempt): number {
-  if (isVerticalJumpAttemptRecord(a)) {
-    return a.evidence?.apexTimestampMs ?? a.apexTimestampMs ?? a.timestampMs
-  }
   if (isSitupAttemptRecord(a)) {
     return a.evidence?.peakElevationTimestampMs ?? a.timestampMs
   }
@@ -48,11 +38,6 @@ function getAttemptPeakMs(a: AnyTimelineAttempt): number {
 }
 
 function getAttemptReasonText(a: AnyTimelineAttempt, dict: TranslationDictionary): string {
-  if (isVerticalJumpAttemptRecord(a)) {
-    return a.evidence?.unscoredReason
-      ? dict.unscoredReasons[a.evidence.unscoredReason]
-      : dict.vjumpReasons[a.reasonCode]
-  }
   if (isSitupAttemptRecord(a)) {
     return a.evidence?.unscoredReason
       ? dict.unscoredReasons[a.evidence.unscoredReason]
@@ -61,12 +46,6 @@ function getAttemptReasonText(a: AnyTimelineAttempt, dict: TranslationDictionary
   return a.evidence?.unscoredReason
     ? dict.unscoredReasons[a.evidence.unscoredReason]
     : dict.reasons[a.reasonCode]
-}
-
-function formatJumpHeightText(a: VerticalJumpAttemptRecord): string {
-  if (a.estimatedHeightCm === null) return '—'
-  const err = a.uncertaintyCm !== null ? ` ± ${a.uncertaintyCm}` : ''
-  return `${a.estimatedHeightCm}${err} cm`
 }
 
 function outcomeColor(outcome: RepOutcome): string {
@@ -181,43 +160,30 @@ export function RepTimelineSvg({
   const compactAttempt =
     activeCompactSeq !== null ? (attempts.find((a) => a.seq === activeCompactSeq) ?? null) : null
   const compactIsSitup = Boolean(compactAttempt && isSitupAttemptRecord(compactAttempt))
-  const compactIsVJump = Boolean(compactAttempt && isVerticalJumpAttemptRecord(compactAttempt))
   const compactEvidence =
-    compactAttempt && !isSitupAttemptRecord(compactAttempt) && !isVerticalJumpAttemptRecord(compactAttempt)
+    compactAttempt && !isSitupAttemptRecord(compactAttempt)
       ? resolveAttemptEvidenceView(compactAttempt, Boolean(sourceVideoFile))
       : null
   const compactSitupEv =
     compactAttempt && isSitupAttemptRecord(compactAttempt)
       ? (compactAttempt.evidence ?? null)
       : null
-  const compactVJumpEv =
-    compactAttempt && isVerticalJumpAttemptRecord(compactAttempt)
-      ? (compactAttempt.evidence ?? null)
-      : null
   const compactHasEvidence = compactIsSitup
     ? compactSitupEv !== null
-    : compactIsVJump
-      ? compactVJumpEv !== null
-      : Boolean(compactEvidence && !compactEvidence.isLegacy)
+    : Boolean(compactEvidence && !compactEvidence.isLegacy)
   const compactSeekMs = compactAttempt
-    ? compactIsVJump
-      ? compactAttempt.outcome !== RepOutcome.ACCEPTED_REP &&
-        compactVJumpEv &&
-        compactVJumpEv.faultTimestampMs !== null
-        ? compactVJumpEv.faultTimestampMs
+    ? compactIsSitup
+      ? compactAttempt.outcome === RepOutcome.REJECTED_REP &&
+        compactSitupEv &&
+        compactSitupEv.faultTimestampMs !== null
+        ? compactSitupEv.faultTimestampMs
         : getAttemptPeakMs(compactAttempt)
-      : compactIsSitup
+      : compactEvidence !== null
         ? compactAttempt.outcome === RepOutcome.REJECTED_REP &&
-          compactSitupEv &&
-          compactSitupEv.faultTimestampMs !== null
-          ? compactSitupEv.faultTimestampMs
-          : getAttemptPeakMs(compactAttempt)
-        : compactEvidence !== null
-          ? compactAttempt.outcome === RepOutcome.REJECTED_REP &&
-            compactEvidence.faultTimestampMs !== null
-            ? compactEvidence.faultTimestampMs
-            : (compactEvidence.maxDepthTimestampMs ?? compactEvidence.completionTimestampMs)
-          : null
+          compactEvidence.faultTimestampMs !== null
+          ? compactEvidence.faultTimestampMs
+          : (compactEvidence.maxDepthTimestampMs ?? compactEvidence.completionTimestampMs)
+        : null
     : null
 
   useEffect(() => {
@@ -280,45 +246,15 @@ export function RepTimelineSvg({
   const innerW = width - padL - padR
   const innerH = height - padT - padB
 
-  const isVJumpTimeline =
-    exerciseId === 'vertical_jump' || attempts.every((a) => isVerticalJumpAttemptRecord(a))
-
   const maxDurSec = Math.max(
     3,
     Math.ceil(Math.max(...attempts.map((a) => a.durationMs / 1000)) * 1.15),
   )
-  const maxHeightCm = isVJumpTimeline
-    ? Math.max(
-        40,
-        Math.ceil(
-          Math.max(
-            0,
-            ...attempts.map((a) =>
-              isVerticalJumpAttemptRecord(a) && a.estimatedHeightCm !== null
-                ? a.estimatedHeightCm + (a.uncertaintyCm ?? 0)
-                : 0,
-            ),
-          ) / 10,
-        ) * 10 + 10,
-      )
-    : 0
 
   const xOf = (idx: number) =>
     attempts.length === 1 ? padL + innerW / 2 : padL + (idx / (attempts.length - 1)) * innerW
-  const yValueOf = (a: AnyTimelineAttempt) => {
-    if (isVJumpTimeline && isVerticalJumpAttemptRecord(a)) {
-      if (a.outcome === RepOutcome.ACCEPTED_REP && a.estimatedHeightCm !== null) {
-        return a.estimatedHeightCm
-      }
-      // Keep invalid/unscored attempts cleanly near baseline without implying fake height.
-      return 0
-    }
-    return a.durationMs / 1000
-  }
-  const yOf = (val: number) =>
-    isVJumpTimeline
-      ? padT + innerH - (Math.max(0, Math.min(val, maxHeightCm)) / maxHeightCm) * innerH
-      : padT + innerH - (Math.min(val, maxDurSec) / maxDurSec) * innerH
+  const yValueOf = (a: AnyTimelineAttempt) => a.durationMs / 1000
+  const yOf = (val: number) => padT + innerH - (Math.min(val, maxDurSec) / maxDurSec) * innerH
 
   const validPoints = attempts
     .map((a, idx) => ({ a, x: xOf(idx), y: yOf(yValueOf(a)) }))
@@ -329,17 +265,12 @@ export function RepTimelineSvg({
     .join(' ')
 
   const pinned = attempts.find((a) => a.seq === pinnedSeq) ?? attempts[0]
-  const pinnedIsVJump = isVerticalJumpAttemptRecord(pinned)
-  const pinnedVJump = isVerticalJumpAttemptRecord(pinned) ? pinned : null
   const pinnedIsSitup = isSitupAttemptRecord(pinned) || exerciseId === 'situp'
   const pinnedSitup = isSitupAttemptRecord(pinned) ? pinned : null
-  const evidenceView =
-    !isSitupAttemptRecord(pinned) && !isVerticalJumpAttemptRecord(pinned)
-      ? resolveAttemptEvidenceView(pinned, Boolean(sourceVideoFile))
-      : null
-  const yTicks = isVJumpTimeline
-    ? [0, Math.round(maxHeightCm / 2), maxHeightCm]
-    : [0, maxDurSec / 2, maxDurSec]
+  const evidenceView = !isSitupAttemptRecord(pinned)
+    ? resolveAttemptEvidenceView(pinned, Boolean(sourceVideoFile))
+    : null
+  const yTicks = [0, maxDurSec / 2, maxDurSec]
 
   const selectAndFocusIndex = (nextIdx: number) => {
     const clamped = Math.max(0, Math.min(attempts.length - 1, nextIdx))
@@ -439,7 +370,7 @@ export function RepTimelineSvg({
                   fontSize="11"
                   className="tabular"
                 >
-                  {isVJumpTimeline ? `${tick}cm` : `${tick.toFixed(1)}s`}
+                  {`${tick.toFixed(1)}s`}
                 </text>
               </g>
             )
@@ -468,17 +399,6 @@ export function RepTimelineSvg({
               quality === DepthQuality.BORDERLINE_PARALLEL ||
               quality === DepthQuality.BORDERLINE_SHALLOW
             const color = outcomeColor(a.outcome)
-            const vjWhisker =
-              isVJumpTimeline &&
-              isVerticalJumpAttemptRecord(a) &&
-              a.outcome === RepOutcome.ACCEPTED_REP &&
-              a.estimatedHeightCm !== null &&
-              a.uncertaintyCm !== null
-                ? {
-                    yTop: yOf(a.estimatedHeightCm + a.uncertaintyCm),
-                    yBot: yOf(Math.max(0, a.estimatedHeightCm - a.uncertaintyCm)),
-                  }
-                : null
 
             return (
               <g
@@ -493,11 +413,7 @@ export function RepTimelineSvg({
                 tabIndex={0}
                 role="button"
                 aria-pressed={isPinned}
-                aria-label={
-                  isVerticalJumpAttemptRecord(a)
-                    ? `${dict.repSeqLabel}${a.seq}: ${dict.outcomes[a.outcome]}, ${formatJumpHeightText(a)}`
-                    : `${dict.repSeqLabel}${a.seq}: ${dict.outcomes[a.outcome]}, ${formatSeconds(a.durationMs)}`
-                }
+                aria-label={`${dict.repSeqLabel}${a.seq}: ${dict.outcomes[a.outcome]}, ${formatSeconds(a.durationMs)}`}
                 style={{ cursor: 'pointer', outline: 'none' }}
                 onClick={(e) => {
                   e.stopPropagation()
@@ -538,14 +454,6 @@ export function RepTimelineSvg({
               >
                 {/* Invisible touch hit-target (>= 48px friendly on mobile) */}
                 <circle cx={x} cy={y} r="24" fill="transparent" />
-
-                {vjWhisker && (
-                  <g stroke="#c8ff2e" strokeWidth="1.5" opacity="0.68">
-                    <line x1={x} y1={vjWhisker.yTop} x2={x} y2={vjWhisker.yBot} />
-                    <line x1={x - 4} y1={vjWhisker.yTop} x2={x + 4} y2={vjWhisker.yTop} />
-                    <line x1={x - 4} y1={vjWhisker.yBot} x2={x + 4} y2={vjWhisker.yBot} />
-                  </g>
-                )}
 
                 {isPinned && (
                   <circle
@@ -661,11 +569,9 @@ export function RepTimelineSvg({
                   {getAttemptReasonText(compactAttempt, dict)}
                 </div>
                 <div className="tabular" style={{ fontSize: 11, color: '#939faf' }}>
-                  {isVerticalJumpAttemptRecord(compactAttempt)
-                    ? `${formatJumpHeightText(compactAttempt)} · ${compactAttempt.flightDurationMs !== null ? `${compactAttempt.flightDurationMs} ms` : '—'} · ${dict.vjumpConfidenceLevels[compactAttempt.confidenceTier]}`
-                    : isSitupAttemptRecord(compactAttempt)
-                      ? `+${Math.round(compactAttempt.peakTrunkElevationDeg)}° · Hip ${Math.round(compactAttempt.minHipAngleDeg)}° · ${compactAttempt.minShoulderKneeRatio.toFixed(2)}`
-                      : `${Math.round(compactAttempt.minKneeAngleDeg)}° · ${compactAttempt.minDescentRatio.toFixed(2)}`}
+                  {isSitupAttemptRecord(compactAttempt)
+                    ? `+${Math.round(compactAttempt.peakTrunkElevationDeg)}° · Hip ${Math.round(compactAttempt.minHipAngleDeg)}° · ${compactAttempt.minShoulderKneeRatio.toFixed(2)}`
+                    : `${Math.round(compactAttempt.minKneeAngleDeg)}° · ${compactAttempt.minDescentRatio.toFixed(2)}`}
                 </div>
               </div>
             </div>
@@ -676,166 +582,7 @@ export function RepTimelineSvg({
         )}
       </div>
 
-      {pinnedIsVJump && pinnedVJump ? (
-        <div className="inspector-box" aria-live="polite">
-          <div>
-            <span>{dict.repSeqLabel}</span>
-            <strong className="tabular">#{pinnedVJump.seq}</strong>
-          </div>
-          <div>
-            <span>{dict.repOutcomeLabel}</span>
-            <strong style={{ color: outcomeColor(pinnedVJump.outcome) }}>
-              {dict.outcomes[pinnedVJump.outcome]}
-            </strong>
-          </div>
-          <div>
-            <span>{dict.vjumpEstimatedHeightLabel}</span>
-            <strong className="tabular" style={{ color: pinnedVJump.estimatedHeightCm !== null ? '#c8ff2e' : undefined }}>
-              {formatJumpHeightText(pinnedVJump)}
-            </strong>
-          </div>
-          <div>
-            <span>{dict.vjumpConfidenceLabel}</span>
-            <strong
-              style={{
-                color:
-                  pinnedVJump.confidenceTier === 'HIGH'
-                    ? '#c8ff2e'
-                    : pinnedVJump.confidenceTier === 'MODERATE'
-                      ? '#4dc9ff'
-                      : pinnedVJump.confidenceTier === 'LOW'
-                        ? '#ffb020'
-                        : undefined,
-              }}
-            >
-              {dict.vjumpConfidenceLevels[pinnedVJump.confidenceTier]}
-            </strong>
-          </div>
-          <div>
-            <span>{dict.vjumpFlightDurationLabel}</span>
-            <strong className="tabular">
-              {pinnedVJump.flightDurationMs !== null ? `${pinnedVJump.flightDurationMs} ms` : '—'}
-            </strong>
-          </div>
-          <div>
-            <span>{dict.vjumpBilateralLabel}</span>
-            <strong>
-              {dict.vjumpBilateralLabels[pinnedVJump.bilateralTakeoff]}
-              {pinnedVJump.takeoffStaggerMs !== null ? ` (${pinnedVJump.takeoffStaggerMs} ms)` : ''}
-            </strong>
-          </div>
-          <div>
-            <span>{dict.vjumpTakeoffKneeLabel}</span>
-            <strong className="tabular">
-              {pinnedVJump.takeoffKneeAngleDeg !== null ? `${Math.round(pinnedVJump.takeoffKneeAngleDeg)}°` : '—'}
-            </strong>
-          </div>
-          <div>
-            <span>{dict.vjumpLandingKneeLabel}</span>
-            <strong className="tabular">
-              {pinnedVJump.landingKneeAngleDeg !== null ? `${Math.round(pinnedVJump.landingKneeAngleDeg)}°` : '—'}
-            </strong>
-          </div>
-          <div>
-            <span>{dict.repConfLabel}</span>
-            <strong className="tabular">{Math.round(pinnedVJump.meanConfidence * 100)}%</strong>
-          </div>
-
-          {pinnedVJump.evidence && (
-            <div className="evidence-phase-strip" style={{ gridColumn: '1 / -1' }}>
-              <div>
-                <span>{dict.vjumpTakeoffTsLabel}</span>
-                <strong className="tabular">{formatTimestampMs(pinnedVJump.evidence.takeoffTimestampMs)}</strong>
-              </div>
-              <div>
-                <span>{dict.vjumpApexTsLabel}</span>
-                <strong className="tabular">{formatTimestampMs(pinnedVJump.evidence.apexTimestampMs)}</strong>
-              </div>
-              <div>
-                <span>{dict.vjumpLandingTsLabel}</span>
-                <strong className="tabular">{formatTimestampMs(pinnedVJump.evidence.landingTimestampMs)}</strong>
-              </div>
-              <div>
-                <span>{dict.repCompletionTsLabel}</span>
-                <strong className="tabular">{formatTimestampMs(pinnedVJump.evidence.completionTimestampMs)}</strong>
-              </div>
-              {pinnedVJump.evidence.faultTimestampMs !== null && (
-                <div>
-                  <span>{dict.repFaultTsLabel}</span>
-                  <strong
-                    className="tabular"
-                    style={{
-                      color:
-                        pinnedVJump.outcome === RepOutcome.UNSCORED_TRACKING_LOSS
-                          ? '#4dc9ff'
-                          : '#ffb020',
-                    }}
-                  >
-                    {formatTimestampMs(pinnedVJump.evidence.faultTimestampMs)}
-                  </strong>
-                </div>
-              )}
-            </div>
-          )}
-
-          <div style={{ gridColumn: '1 / -1' }}>
-            <span>{dict.vjumpReasons[pinnedVJump.reasonCode]}</span>
-            <div className="muted-note" style={{ marginTop: 4 }}>
-              {pinnedVJump.equalHeightAssumed
-                ? dict.vjumpEqualHeightNote
-                : dict.vjumpEqualHeightWarnNote}
-            </div>
-            {pinnedVJump.limitingFactors.length > 0 && (
-              <div className="muted-note" style={{ color: '#ffb020', marginTop: 4 }}>
-                <strong>{dict.vjumpLimitingFactorsLabel}: </strong>
-                {pinnedVJump.limitingFactors
-                  .map((f) => dict.vjumpLimitingFactorNotes[f])
-                  .join(' ')}
-              </div>
-            )}
-            {pinnedVJump.evidence?.unscoredReason && (
-              <div className="muted-note" style={{ color: '#4dc9ff', marginTop: 4 }}>
-                {dict.unscoredReasons[pinnedVJump.evidence.unscoredReason]}
-              </div>
-            )}
-          </div>
-
-          <div style={{ gridColumn: '1 / -1' }}>
-            {sourceVideoFile && pinnedVJump.evidence ? (
-              <RepEvidencePreview
-                exerciseId="vertical_jump"
-                sourceVideoFile={sourceVideoFile}
-                maxDepthTimestampMs={pinnedVJump.evidence.apexTimestampMs ?? pinnedVJump.evidence.completionTimestampMs}
-                faultTimestampMs={pinnedVJump.evidence.faultTimestampMs}
-                startTimestampMs={pinnedVJump.evidence.startTimestampMs}
-                completionTimestampMs={pinnedVJump.evidence.completionTimestampMs}
-                isRejected={pinnedVJump.outcome === RepOutcome.REJECTED_REP}
-                isUnscored={pinnedVJump.outcome === RepOutcome.UNSCORED_TRACKING_LOSS}
-                minKneeAngleDeg={pinnedVJump.minFlightKneeAngleDeg ?? 0}
-                measuredRatio={pinnedVJump.peakFootClearanceRatio}
-                targetDepthRatio={0}
-                calibratedSpan={null}
-                maxDepthPose={pinnedVJump.evidence.maxDepthPose}
-                faultPose={pinnedVJump.evidence.faultPose}
-                maxDepthSelectionReason={pinnedVJump.evidence.peakSelectionReason ?? null}
-                faultSelectionReason={pinnedVJump.evidence.faultSelectionReason ?? null}
-                unscoredReason={pinnedVJump.evidence.unscoredReason ?? null}
-                trackingLossEndTimestampMs={pinnedVJump.evidence.trackingLossEndTimestampMs ?? null}
-                vjumpMetricPill={
-                  pinnedVJump.estimatedHeightCm !== null
-                    ? `${formatJumpHeightText(pinnedVJump)} · ${pinnedVJump.flightDurationMs ?? 0} ms`
-                    : `${dict.vjumpReasons[pinnedVJump.reasonCode]}`
-                }
-                dict={dict}
-              />
-            ) : (
-              <p className="muted-note">
-                {pinnedVJump.evidence ? dict.evidenceTimestampsOnlyNote : dict.evidenceLegacyNote}
-              </p>
-            )}
-          </div>
-        </div>
-      ) : pinnedIsSitup && pinnedSitup ? (
+      {pinnedIsSitup && pinnedSitup ? (
         <div className="inspector-box" aria-live="polite">
           <div>
             <span>{dict.repSeqLabel}</span>
@@ -1003,8 +750,7 @@ export function RepTimelineSvg({
         </div>
       ) : (
         evidenceView &&
-        !isSitupAttemptRecord(pinned) &&
-        !isVerticalJumpAttemptRecord(pinned) && (
+        !isSitupAttemptRecord(pinned) && (
           <div className="inspector-box" aria-live="polite">
             <div>
               <span>{dict.repSeqLabel}</span>
