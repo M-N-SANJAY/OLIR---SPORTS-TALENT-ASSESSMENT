@@ -29,7 +29,14 @@ import { PoseStageCanvas } from './ui/PoseStageCanvas'
 import { ReadinessChecklist } from './ui/ReadinessChecklist'
 import { SessionResultsView } from './ui/SessionResultsView'
 import { SetupGuideSvg } from './ui/SetupGuideSvg'
+import { UploadedVideoStage } from './ui/UploadedVideoStage'
 import type { CameraErrorCode } from './ui/stageTypes'
+import {
+  buildFailureReport,
+  buildUploadedVideoSession,
+  createEmptyTelemetry,
+  validateUploadedVideoFile,
+} from './workout/uploadedVideoAnalyzer'
 import {
   EMPTY_TELEMETRY,
   WorkoutSessionController,
@@ -81,7 +88,7 @@ export default function App() {
   const [athleteName, setAthleteName] = useState('')
   const [activeTab, setActiveTab] = useState<'workout' | 'results'>('workout')
 
-  const [videoFileUrl, setVideoFileUrl] = useState<string | null>(null)
+  const [pendingVideoFile, setPendingVideoFile] = useState<File | null>(null)
   const [modelLoading, setModelLoading] = useState(false)
   const [delegate, setDelegate] = useState<'GPU' | 'CPU' | 'NONE'>('NONE')
 
@@ -189,10 +196,7 @@ export default function App() {
     audioEngine.playEarcon(EarconKind.SESSION_DONE)
     audioEngine.speakCue('session_complete', dict.cues.session_complete, lang)
 
-    setVideoFileUrl((prev) => {
-      if (prev) URL.revokeObjectURL(prev)
-      return null
-    })
+    setPendingVideoFile(null)
     setActiveCueText(null)
     setActiveCueTone('default')
     setActiveTab('results')
@@ -363,10 +367,7 @@ export default function App() {
   )
 
   const handleStartWebcam = () => {
-    setVideoFileUrl((prev) => {
-      if (prev) URL.revokeObjectURL(prev)
-      return null
-    })
+    setPendingVideoFile(null)
     controller.startSession('webcam', viewState.mode, Date.now(), performance.now())
     setActiveCueText(dict.cues.setup_ready)
     setActiveCueTone('default')
@@ -378,27 +379,65 @@ export default function App() {
     e.target.value = ''
     if (!file) return
 
-    const nextUrl = URL.createObjectURL(file)
-    setVideoFileUrl((prev) => {
-      if (prev) URL.revokeObjectURL(prev)
-      return nextUrl
-    })
-    controller.startSession('local_video', viewState.mode, Date.now(), performance.now())
-    setActiveCueText(dict.cues.setup_ready)
-    setActiveCueTone('default')
+    controller.stopWithoutSave(performance.now())
+    const validation = validateUploadedVideoFile(file)
+    if (!validation.ok && validation.status && validation.reason) {
+      const report = buildFailureReport({
+        fileName: file.name,
+        status: validation.status,
+        reason: validation.reason,
+        videoDurationMs: 0,
+      })
+      const failedSession = buildUploadedVideoSession({
+        sessionId: crypto.randomUUID(),
+        athleteName,
+        language: lang,
+        mode: viewState.mode,
+        protocolVersion: DEFAULT_SQUAT_PROTOCOL.version,
+        analysis: { report, attempts: [], baseline: null },
+        telemetry: createEmptyTelemetry(),
+      })
+      setPendingVideoFile(null)
+      setSelectedSession(failedSession)
+      setActiveCueText(null)
+      setActiveCueTone('default')
+      setActiveTab('results')
+      return
+    }
+
+    setPendingVideoFile(file)
+    setActiveCueText(dict.uploadAnalyzingTitle)
+    setActiveCueTone('cyan')
     setActiveTab('workout')
   }
 
-  const handleLocalVideoEnded = useCallback(() => {
-    void finishAndSave()
-  }, [finishAndSave])
+  const handleUploadedVideoComplete = useCallback(
+    async (session: StoredWorkoutSession) => {
+      setPendingVideoFile(null)
+      setSelectedSession(session)
+      setActiveCueText(null)
+      setActiveCueTone('default')
+      setActiveTab('results')
+
+      if (session.videoAnalysis?.analysisStatus === 'COMPLETED') {
+        await defaultSessionStore.saveSession(session)
+        const updated = await listSessions()
+        setSessions(updated)
+      }
+    },
+    [],
+  )
+
+  const handleUploadedVideoCancel = useCallback(() => {
+    setPendingVideoFile(null)
+    setActiveCueText(null)
+    setActiveCueTone('default')
+    showToast(dict.uploadCancelledToast)
+  }, [dict.uploadCancelledToast, showToast])
 
   const handleStopWithoutSave = () => {
     controller.stopWithoutSave(performance.now())
-    setVideoFileUrl((prev) => {
-      if (prev) URL.revokeObjectURL(prev)
-      return null
-    })
+    setPendingVideoFile(null)
     setActiveCueText(null)
     setActiveCueTone('default')
   }
@@ -544,7 +583,7 @@ export default function App() {
                 key={m}
                 type="button"
                 className={`chip-btn ${mode === m ? 'active' : ''}`}
-                disabled={source !== null}
+                disabled={source !== null || pendingVideoFile !== null}
                 onClick={() => controller.setMode(m)}
               >
                 {label}
@@ -564,7 +603,7 @@ export default function App() {
           {dict.cameraPausedVisibility}
         </div>
       )}
-      {source === 'local_video' && (
+      {(source === 'local_video' || pendingVideoFile !== null) && (
         <div className="notice-banner amber" role="status">
           {dict.uploadBanner}
         </div>
@@ -586,20 +625,31 @@ export default function App() {
         <main className="workout-grid">
           <section className="stage-card" aria-label={dict.heroTitle}>
             <div className="stage-viewport">
-              {source && (
+              {pendingVideoFile && (
+                <UploadedVideoStage
+                  file={pendingVideoFile}
+                  mode={mode}
+                  athleteName={athleteName}
+                  lang={lang}
+                  dict={dict}
+                  onComplete={(saved) => void handleUploadedVideoComplete(saved)}
+                  onCancel={handleUploadedVideoCancel}
+                />
+              )}
+
+              {!pendingVideoFile && source === 'webcam' && (
                 <PoseStageCanvas
-                  source={source}
-                  videoFileUrl={videoFileUrl}
+                  source="webcam"
+                  videoFileUrl={null}
                   manualPaused={manualPaused}
                   frameEpoch={frameEpoch}
                   onModelStatus={handleModelStatus}
                   onCameraError={handleCameraError}
                   onPoseFrame={handlePoseFrame}
-                  onLocalVideoEnded={handleLocalVideoEnded}
                 />
               )}
 
-              {source && !cameraError && (
+              {!pendingVideoFile && source === 'webcam' && !cameraError && (
                 <div className="stage-top-badges">
                   <span className={`phase-badge ${phaseBadgeTone}`}>
                     <span className="phase-dot" aria-hidden="true" />
@@ -614,7 +664,7 @@ export default function App() {
                 </div>
               )}
 
-              {!source && (
+              {!source && !pendingVideoFile && (
                 <div className="stage-empty">
                   <h1>{dict.heroTitle}</h1>
                   <p>{dict.heroLead}</p>
@@ -633,6 +683,14 @@ export default function App() {
                     </label>
                   </div>
                   <p className="muted-note">{dict.testVideoNote}</p>
+                  <div className="upload-guide">
+                    <strong className="upload-guide-title">{dict.uploadGuideTitle}</strong>
+                    <ul className="upload-guide-list">
+                      {dict.uploadGuideSteps.map((stepText) => (
+                        <li key={stepText}>{stepText}</li>
+                      ))}
+                    </ul>
+                  </div>
                 </div>
               )}
 

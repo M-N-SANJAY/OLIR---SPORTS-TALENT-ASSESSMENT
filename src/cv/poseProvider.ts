@@ -12,6 +12,40 @@ const INFERENCE_WINDOW = 120
 const LUMA_SAMPLE_INTERVAL = 15
 
 /**
+ * Maps each logical video/webcam stream onto a strictly monotonic MediaPipe
+ * timestamp axis while preserving genuine inter-frame media-time intervals.
+ */
+export class MonotonicStreamClock {
+  private lastEmittedMpTs: number
+  private streamOriginInputTs: number | null
+  private streamBaseMpTs: number
+
+  constructor() {
+    this.lastEmittedMpTs = -1
+    this.streamOriginInputTs = null
+    this.streamBaseMpTs = 0
+  }
+
+  startNewStream(gapMs = 1000): void {
+    const safeGap = Number.isFinite(gapMs) && gapMs > 0 ? Math.floor(gapMs) : 1000
+    this.streamOriginInputTs = null
+    this.streamBaseMpTs = this.lastEmittedMpTs < 0 ? 0 : this.lastEmittedMpTs + safeGap
+  }
+
+  toMediaPipeTimestamp(inputTimestampMs: number): number {
+    const safeInput = Number.isFinite(inputTimestampMs) ? inputTimestampMs : 0
+    if (this.streamOriginInputTs === null) {
+      this.streamOriginInputTs = safeInput
+    }
+    const relativeMs = Math.max(0, Math.round(safeInput - this.streamOriginInputTs))
+    const candidate = this.streamBaseMpTs + relativeMs
+    const next = candidate > this.lastEmittedMpTs ? candidate : this.lastEmittedMpTs + 1
+    this.lastEmittedMpTs = next
+    return next
+  }
+}
+
+/**
  * Self-hosted browser-local MediaPipe PoseLandmarker provider.
  * Tries GPU delegate first and falls back cleanly to CPU if WebGL init fails.
  * Zero network calls occur once public/mediapipe/ assets are served locally.
@@ -19,7 +53,7 @@ const LUMA_SAMPLE_INTERVAL = 15
 export class MediaPipePoseProvider {
   private landmarker: PoseLandmarker | null
   private activeDelegate: 'GPU' | 'CPU' | 'NONE'
-  private lastMpTimestampMs: number
+  private readonly clock: MonotonicStreamClock
   private processedFrames: number
   private poseDetectedFrames: number
   private readonly inferenceSamples: Float64Array
@@ -34,7 +68,7 @@ export class MediaPipePoseProvider {
   constructor() {
     this.landmarker = null
     this.activeDelegate = 'NONE'
-    this.lastMpTimestampMs = -1
+    this.clock = new MonotonicStreamClock()
     this.processedFrames = 0
     this.poseDetectedFrames = 0
     this.inferenceSamples = new Float64Array(INFERENCE_WINDOW)
@@ -80,7 +114,11 @@ export class MediaPipePoseProvider {
     return this.activeDelegate
   }
 
-  private sampleFrameLuma(video: HTMLVideoElement): number | undefined {
+  startNewStream(gapMs = 1000): void {
+    this.clock.startNewStream(gapMs)
+  }
+
+  private sampleFrameLuma(source: HTMLVideoElement | HTMLCanvasElement): number | undefined {
     if (typeof document === 'undefined') return undefined
     if (!this.lumaCanvas) {
       this.lumaCanvas = document.createElement('canvas')
@@ -90,7 +128,7 @@ export class MediaPipePoseProvider {
     }
     if (!this.lumaCtx) return undefined
     try {
-      this.lumaCtx.drawImage(video, 0, 0, 32, 24)
+      this.lumaCtx.drawImage(source, 0, 0, 32, 24)
       const pixels = this.lumaCtx.getImageData(0, 0, 32, 24).data
       let sum = 0
       const count = pixels.length / 4
@@ -103,20 +141,19 @@ export class MediaPipePoseProvider {
     }
   }
 
-  detectFrame(video: HTMLVideoElement, timestampMs: number): PoseDetectionOutput {
+  detectFrame(source: HTMLVideoElement | HTMLCanvasElement, timestampMs: number): PoseDetectionOutput {
     if (!this.landmarker) {
       throw new Error('MediaPipePoseProvider is not initialized.')
     }
 
-    const nextMpTs = Math.max(Math.floor(timestampMs), this.lastMpTimestampMs + 1)
-    this.lastMpTimestampMs = nextMpTs
+    const nextMpTs = this.clock.toMediaPipeTimestamp(timestampMs)
 
     if (this.processedFrames % LUMA_SAMPLE_INTERVAL === 0) {
-      this.lastLuma = this.sampleFrameLuma(video)
+      this.lastLuma = this.sampleFrameLuma(source)
     }
 
     const t0 = performance.now()
-    const result = this.landmarker.detectForVideo(video, nextMpTs)
+    const result = this.landmarker.detectForVideo(source, nextMpTs)
     const inferenceMs = performance.now() - t0
 
     this.processedFrames += 1
@@ -141,6 +178,7 @@ export class MediaPipePoseProvider {
   }
 
   resetTelemetry(): void {
+    this.clock.startNewStream()
     this.processedFrames = 0
     this.poseDetectedFrames = 0
     this.sampleIndex = 0

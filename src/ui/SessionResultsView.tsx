@@ -29,6 +29,9 @@ export function SessionResultsView({
   onDeleteAll,
   onNewWorkout,
 }: SessionResultsViewProps) {
+  const videoAnalysis = session?.videoAnalysis
+  const isFailedUpload = Boolean(videoAnalysis && videoAnalysis.analysisStatus !== 'COMPLETED')
+
   return (
     <div className="results-layout">
       <div className="panel-title-row" style={{ flexWrap: 'wrap' }}>
@@ -44,14 +47,50 @@ export function SessionResultsView({
         </section>
       ) : (
         <>
+          {isFailedUpload && videoAnalysis && (
+            <section className="video-failure-card" role="alert">
+              <div className="panel-title-row" style={{ flexWrap: 'wrap' }}>
+                <h2 className="panel-title" style={{ color: '#ffd380' }}>
+                  {dict.videoAnalysisStatuses[videoAnalysis.analysisStatus]}
+                </h2>
+                <span className="status-tag amber">
+                  {dict.verificationLabels[session.verificationStatus]}
+                </span>
+              </div>
+              {videoAnalysis.failureReason && (
+                <p style={{ margin: '6px 0 12px', fontSize: 14, color: '#f3f5f8' }}>
+                  {dict.videoFailureExplanations[videoAnalysis.failureReason]}
+                </p>
+              )}
+              <div className="upload-guide">
+                <strong className="upload-guide-title">{dict.uploadGuideTitle}</strong>
+                <ul className="upload-guide-list">
+                  {dict.uploadGuideSteps.map((stepText) => (
+                    <li key={stepText}>{stepText}</li>
+                  ))}
+                </ul>
+              </div>
+            </section>
+          )}
+
+          {videoAnalysis && !isFailedUpload && videoAnalysis.openingPartialSkipped && (
+            <div className="notice-banner cyan" role="status">
+              {dict.openingPartialSkippedNote}
+            </div>
+          )}
+
           <div className="stats-strip">
             <div className="metric-card">
               <span>{dict.validRepsLabel}</span>
-              <strong className="lime tabular">{session.metrics.validReps}</strong>
+              <strong className="lime tabular">
+                {isFailedUpload ? '—' : session.metrics.validReps}
+              </strong>
             </div>
             <div className="metric-card">
               <span>{dict.rejectedLabel}</span>
-              <strong className="amber tabular">{session.metrics.invalidReps}</strong>
+              <strong className="amber tabular">
+                {isFailedUpload ? '—' : session.metrics.invalidReps}
+              </strong>
             </div>
             <div className="metric-card">
               <span>{dict.avgValidDurLabel}</span>
@@ -110,7 +149,9 @@ export function SessionResultsView({
                 </div>
                 <div className="telemetry-cell">
                   <span>{dict.unscoredLabel}</span>
-                  <strong className="tabular">{session.metrics.unscoredCount}</strong>
+                  <strong className="tabular">
+                    {isFailedUpload ? '—' : session.metrics.unscoredCount}
+                  </strong>
                 </div>
                 <div className="telemetry-cell">
                   <span>{dict.fpsLabel}</span>
@@ -128,6 +169,35 @@ export function SessionResultsView({
                       : '—'}
                   </strong>
                 </div>
+                {videoAnalysis && (
+                  <>
+                    <div className="telemetry-cell">
+                      <span>{dict.analysisStatusLabel}</span>
+                      <strong>{dict.videoAnalysisStatuses[videoAnalysis.analysisStatus]}</strong>
+                    </div>
+                    <div className="telemetry-cell">
+                      <span>{dict.calibrationMethodLabel}</span>
+                      <strong>{dict.calibrationModes[videoAnalysis.calibrationMode]}</strong>
+                    </div>
+                    <div className="telemetry-cell">
+                      <span>{dict.videoDurationLabel}</span>
+                      <strong className="tabular">
+                        {formatClock(videoAnalysis.videoDurationMs)}
+                      </strong>
+                    </div>
+                    <div className="telemetry-cell">
+                      <span>{dict.framesProcessedLabel}</span>
+                      <strong className="tabular">{videoAnalysis.processedFrames}</strong>
+                    </div>
+                    <div className="telemetry-cell">
+                      <span>{dict.poseDetectedLabel}</span>
+                      <strong className="tabular">
+                        {videoAnalysis.poseDetectedFrames} (
+                        {videoAnalysis.trackingAvailabilityPct.toFixed(0)}%)
+                      </strong>
+                    </div>
+                  </>
+                )}
               </div>
 
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -138,7 +208,9 @@ export function SessionResultsView({
                 >
                   {dict.verificationLabels[session.verificationStatus]}
                 </span>
-                <span className="status-tag">{dict.savedLocalBadge}</span>
+                {!isFailedUpload && (
+                  <span className="status-tag">{dict.savedLocalBadge}</span>
+                )}
               </div>
 
               <p className="muted-note">{dict.nonMedicalNotice}</p>

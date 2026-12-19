@@ -164,6 +164,61 @@ export const en: TranslationDictionary = {
   viewSampleRoadmapNote:
     'Sports recommendations, vertical jump, sit-ups, short run, leaderboards, and cloud sync remain planned post-core modules.',
   uploadBanner: 'Local test clip mode — results tagged Unverified Local Clip.',
+  uploadGuideTitle: 'Before recording',
+  uploadGuideSteps: [
+    '1. Keep your full body visible in the video.',
+    '2. Stand upright and still for 2–3 seconds.',
+    '3. Begin your squats after this short pause.',
+    '4. Remain visible throughout the recording.',
+  ],
+  uploadAnalyzingTitle: 'Analysing uploaded video…',
+  uploadAnalyzingFrames: 'Processing frames sequentially so no repetition is skipped.',
+  uploadCancelBtn: 'Cancel Analysis',
+  uploadCancelledToast: 'Video analysis cancelled.',
+  videoDurationLabel: 'Video Duration',
+  framesProcessedLabel: 'Frames Analysed',
+  poseDetectedLabel: 'Pose Detected',
+  calibrationMethodLabel: 'Calibration',
+  analysisStatusLabel: 'Analysis Status',
+  openingPartialSkippedNote:
+    'Opening mid-squat movement was excluded until a full standing return was confirmed.',
+  calibrationModes: {
+    LIVE_STANDING: 'Live standing calibration',
+    STANDING_LEAD_IN: 'Verified standing lead-in',
+    RECOVERED_UPRIGHT_HOLD: 'Recovered upright stance',
+    INTER_REP_UPRIGHT_PLATEAUS: 'Verified inter-rep standing pauses',
+    NONE: 'Not calibrated',
+  },
+  videoAnalysisStatuses: {
+    COMPLETED: 'Analysis complete',
+    CALIBRATION_FAILED: 'Calibration could not be verified',
+    INSUFFICIENT_POSE_TRACKING: 'Insufficient pose tracking',
+    CLIP_TOO_SHORT: 'Clip duration outside supported limits',
+    VIDEO_DECODE_FAILED: 'Video could not be decoded',
+    FILE_TOO_LARGE: 'Video file exceeds size limit',
+  },
+  videoFailureExplanations: {
+    NO_STABLE_STANDING_POSE:
+      'No stable upright standing pose was found to establish a trustworthy baseline. Record a clip with 2–3 seconds of standing still before starting your squats.',
+    FULL_BODY_NOT_VISIBLE:
+      'Your full body (shoulders, hips, knees, and ankles) was not consistently visible inside the frame. Step back and keep your whole body in view throughout the clip.',
+    DISTANCE_UNSUITABLE:
+      'Camera distance was too close or too far to verify squat depth safely. Stand roughly 2 m back so your full body fills most of the frame.',
+    LOW_LIGHT_OR_CONFIDENCE:
+      'Pose tracking confidence was too low due to dim lighting, blur, or occlusion. Record facing a brighter light source with clear contrast.',
+    MULTIPLE_ATHLETES:
+      'Another similar-sized person overlapped your frame during key moments. Record with only one athlete in the foreground.',
+    NO_POSE_DETECTED:
+      'No human pose could be detected in the decoded frames. Confirm the video plays normally, shows your full body, and is well lit.',
+    CLIP_UNDER_MIN_DURATION:
+      'This clip is shorter than 1 second and cannot contain a verifiable standing baseline and squat repetition.',
+    CLIP_OVER_MAX_DURATION:
+      'This clip exceeds the 2-minute local analysis limit. Trim it to the set you want to evaluate and try again.',
+    FILE_OVER_MAX_SIZE:
+      'This video exceeds the 150 MB local analysis limit. Export a shorter or lower-bitrate MP4 clip and try again.',
+    DECODE_ERROR:
+      'The browser could not decode video frames from this file (for example, an unsupported codec such as HEVC/H.265). Re-export as standard H.264 MP4 or WebM and try again.',
+  },
   cameraPausedVisibility: 'Workout paused automatically because this tab lost focus.',
   outcomes: {
     ACCEPTED_REP: 'Accepted',

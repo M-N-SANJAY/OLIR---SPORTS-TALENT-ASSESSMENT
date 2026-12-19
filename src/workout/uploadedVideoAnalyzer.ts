@@ -1,0 +1,1245 @@
+import {
+  computeSessionMetrics,
+  type StoredWorkoutSession,
+  type UploadedVideoAnalysisReport,
+  type VideoAnalysisStatus,
+  type VideoCalibrationMode,
+  type VideoFailureReason,
+} from '../analytics/sessionMetrics'
+import { evaluateCameraReadiness } from '../cv/cameraReadiness'
+import { SquatFeatureExtractor } from '../cv/featureExtractor'
+import type { MediaPipePoseProvider, PoseDetectionOutput } from '../cv/poseProvider'
+import { DEFAULT_SQUAT_PROTOCOL } from '../exercises/squat/squatProtocol'
+import { SquatStateMachine } from '../exercises/squat/squatStateMachine'
+import {
+  ReadinessGateId,
+  VerificationStatus,
+  type WorkoutMode,
+  type ExerciseProtocolConfig,
+  type Point3D,
+  type PoseFrameInput,
+  type RepAttemptRecord,
+  type RuntimeTelemetry,
+  type StandingBaseline,
+} from '../exercises/types'
+import type { Language } from '../i18n/types'
+
+export const UPLOAD_LIMITS = {
+  MAX_FILE_SIZE_BYTES: 150 * 1024 * 1024,
+  MIN_CLIP_DURATION_MS: 1_000,
+  MAX_CLIP_DURATION_MS: 120_000,
+  SAMPLE_FPS: 30,
+  MAX_FRAMES: 3600,
+  MAX_INFERENCE_DIMENSION: 640,
+} as const
+
+export interface FileValidationResult {
+  ok: boolean
+  status?: VideoAnalysisStatus
+  reason?: VideoFailureReason
+}
+
+export interface SequentialVideoSource {
+  getDurationMs(): number
+  getDimensions(): { width: number; height: number }
+  seekToMs(targetMs: number, signal?: AbortSignal): Promise<void>
+  dispose(): void
+}
+
+export interface PoseFrameDetector {
+  startNewStream(gapMs?: number): void
+  detectAt(timestampMs: number): PoseDetectionOutput
+  getTelemetry(): RuntimeTelemetry
+}
+
+export interface SequentialExtractionProgress {
+  phase: 'DECODING' | 'ANALYZING'
+  frameIndex: number
+  totalFrames: number
+  mediaTimeMs: number
+  durationMs: number
+}
+
+export interface SequentialExtractionSuccess {
+  ok: true
+  frames: PoseFrameInput[]
+  durationMs: number
+  telemetry: RuntimeTelemetry
+}
+
+export interface SequentialExtractionFailure {
+  ok: false
+  cancelled: boolean
+  status: VideoAnalysisStatus
+  reason: VideoFailureReason
+  durationMs: number
+  processedFrames: number
+  poseDetectedFrames: number
+  telemetry: RuntimeTelemetry
+}
+
+export type SequentialExtractionResult =
+  | SequentialExtractionSuccess
+  | SequentialExtractionFailure
+
+export interface UploadedSequenceMeta {
+  fileName: string
+  videoDurationMs: number
+  telemetry: RuntimeTelemetry
+}
+
+export interface UploadedSequenceAnalysis {
+  report: UploadedVideoAnalysisReport
+  attempts: RepAttemptRecord[]
+  baseline: StandingBaseline | null
+}
+
+interface ScannedSample {
+  index: number
+  timestampMs: number
+  allPassed: boolean
+  usable: boolean
+  isPosturePlausible: boolean
+  kneeAngleDeg: number | null
+  hipToKneeSpan: number | null
+  shinLength: number | null
+  ankleY: number | null
+  primaryBlockingGate: ReadinessGateId | null
+  lightingLow: boolean
+}
+
+interface StandingWindowCriteria {
+  minAngleDeg: number
+  maxAngleSpreadDeg: number
+  maxSpanRelSpread: number
+  maxAnkleDrift: number
+}
+
+interface PlateauCandidate {
+  start: number
+  end: number
+  startMs: number
+  endMs: number
+  medAngle: number
+  medSpan: number
+  medAnkleY: number
+  baseline: StandingBaseline
+}
+
+function median(values: readonly number[]): number {
+  if (values.length === 0) return 0
+  const sorted = [...values].sort((a, b) => a - b)
+  const mid = Math.floor(sorted.length / 2)
+  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
+}
+
+function clonePoint(p: Point3D): Point3D {
+  return typeof p.visibility === 'number'
+    ? { x: p.x, y: p.y, z: p.z, visibility: p.visibility }
+    : { x: p.x, y: p.y, z: p.z }
+}
+
+function clonePose(pose: readonly Point3D[]): Point3D[] {
+  return pose.map(clonePoint)
+}
+
+function yieldMacrotask(): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, 0)
+  })
+}
+
+export function validateUploadedVideoFile(
+  file: Pick<File, 'name' | 'size' | 'type'>,
+): FileValidationResult {
+  if (!Number.isFinite(file.size) || file.size <= 0) {
+    return { ok: false, status: 'VIDEO_DECODE_FAILED', reason: 'DECODE_ERROR' }
+  }
+  if (file.size > UPLOAD_LIMITS.MAX_FILE_SIZE_BYTES) {
+    return { ok: false, status: 'FILE_TOO_LARGE', reason: 'FILE_OVER_MAX_SIZE' }
+  }
+  return { ok: true }
+}
+
+export function createEmptyTelemetry(): RuntimeTelemetry {
+  return {
+    activeDelegate: 'NONE',
+    measuredFps: 0,
+    meanInferenceMs: 0,
+    p95InferenceMs: 0,
+    processedFrames: 0,
+    poseDetectedFrames: 0,
+    trackingAvailabilityPct: 0,
+  }
+}
+
+export function buildFailureReport(params: {
+  fileName: string
+  status: VideoAnalysisStatus
+  reason: VideoFailureReason
+  videoDurationMs: number
+  processedFrames?: number
+  poseDetectedFrames?: number
+}): UploadedVideoAnalysisReport {
+  const processed = params.processedFrames ?? 0
+  const detected = params.poseDetectedFrames ?? 0
+  const pct = processed > 0 ? Math.round((detected / processed) * 1000) / 10 : 0
+  return {
+    analysisStatus: params.status,
+    failureReason: params.reason,
+    calibrationMode: 'NONE',
+    videoDurationMs: Math.max(0, Math.round(params.videoDurationMs)),
+    processedFrames: processed,
+    poseDetectedFrames: detected,
+    trackingAvailabilityPct: pct,
+    openingPartialSkipped: false,
+    fileName: params.fileName,
+  }
+}
+
+/**
+ * Deterministic sequential frame extractor.
+ * Never relies on real-time playback: seeks to each media timestamp, awaits
+ * seek completion, runs pose inference, stores only compact landmark copies,
+ * and yields via macrotask so hidden browser tabs do not drop frames.
+ */
+export async function extractVideoPoseFramesSequential(params: {
+  source: SequentialVideoSource
+  detector: PoseFrameDetector
+  signal?: AbortSignal
+  sampleFps?: number
+  maxFrames?: number
+  yieldFn?: () => Promise<void>
+  onProgress?: (progress: SequentialExtractionProgress) => void
+  onFramePreview?: (frame: PoseFrameInput, frameIndex: number, totalFrames: number) => void
+}): Promise<SequentialExtractionResult> {
+  const {
+    source,
+    detector,
+    signal,
+    sampleFps = UPLOAD_LIMITS.SAMPLE_FPS,
+    maxFrames = UPLOAD_LIMITS.MAX_FRAMES,
+    yieldFn = yieldMacrotask,
+    onProgress,
+    onFramePreview,
+  } = params
+
+  const durationMs = source.getDurationMs()
+  const dims = source.getDimensions()
+
+  if (signal?.aborted) {
+    return {
+      ok: false,
+      cancelled: true,
+      status: 'VIDEO_DECODE_FAILED',
+      reason: 'DECODE_ERROR',
+      durationMs: Number.isFinite(durationMs) ? Math.max(0, durationMs) : 0,
+      processedFrames: 0,
+      poseDetectedFrames: 0,
+      telemetry: detector.getTelemetry(),
+    }
+  }
+
+  if (
+    !Number.isFinite(durationMs) ||
+    durationMs <= 0 ||
+    dims.width <= 0 ||
+    dims.height <= 0
+  ) {
+    return {
+      ok: false,
+      cancelled: false,
+      status: 'VIDEO_DECODE_FAILED',
+      reason: 'DECODE_ERROR',
+      durationMs: 0,
+      processedFrames: 0,
+      poseDetectedFrames: 0,
+      telemetry: detector.getTelemetry(),
+    }
+  }
+
+  if (durationMs < UPLOAD_LIMITS.MIN_CLIP_DURATION_MS) {
+    return {
+      ok: false,
+      cancelled: false,
+      status: 'CLIP_TOO_SHORT',
+      reason: 'CLIP_UNDER_MIN_DURATION',
+      durationMs,
+      processedFrames: 0,
+      poseDetectedFrames: 0,
+      telemetry: detector.getTelemetry(),
+    }
+  }
+
+  if (durationMs > UPLOAD_LIMITS.MAX_CLIP_DURATION_MS) {
+    return {
+      ok: false,
+      cancelled: false,
+      status: 'CLIP_TOO_SHORT',
+      reason: 'CLIP_OVER_MAX_DURATION',
+      durationMs,
+      processedFrames: 0,
+      poseDetectedFrames: 0,
+      telemetry: detector.getTelemetry(),
+    }
+  }
+
+  const safeFps = sampleFps > 0 ? sampleFps : UPLOAD_LIMITS.SAMPLE_FPS
+  const frameIntervalMs = 1000 / safeFps
+  const rawFrameCount = Math.floor((durationMs / 1000) * safeFps)
+  const totalFrames = Math.min(maxFrames, Math.max(1, rawFrameCount))
+  const maxMediaTimeMs = Math.max(0, Math.floor(durationMs) - 1)
+
+  detector.startNewStream()
+
+  const frames: PoseFrameInput[] = []
+  let poseDetectedFrames = 0
+
+  for (let i = 0; i < totalFrames; i += 1) {
+    if (signal?.aborted) {
+      return {
+        ok: false,
+        cancelled: true,
+        status: 'VIDEO_DECODE_FAILED',
+        reason: 'DECODE_ERROR',
+        durationMs,
+        processedFrames: frames.length,
+        poseDetectedFrames,
+        telemetry: detector.getTelemetry(),
+      }
+    }
+
+    const mediaTimeMs = Math.max(0, Math.min(maxMediaTimeMs, Math.round(i * frameIntervalMs)))
+
+    try {
+      await source.seekToMs(mediaTimeMs, signal)
+    } catch {
+      if (signal?.aborted) {
+        return {
+          ok: false,
+          cancelled: true,
+          status: 'VIDEO_DECODE_FAILED',
+          reason: 'DECODE_ERROR',
+          durationMs,
+          processedFrames: frames.length,
+          poseDetectedFrames,
+          telemetry: detector.getTelemetry(),
+        }
+      }
+      return {
+        ok: false,
+        cancelled: false,
+        status: 'VIDEO_DECODE_FAILED',
+        reason: 'DECODE_ERROR',
+        durationMs,
+        processedFrames: frames.length,
+        poseDetectedFrames,
+        telemetry: detector.getTelemetry(),
+      }
+    }
+
+    if (signal?.aborted) {
+      return {
+        ok: false,
+        cancelled: true,
+        status: 'VIDEO_DECODE_FAILED',
+        reason: 'DECODE_ERROR',
+        durationMs,
+        processedFrames: frames.length,
+        poseDetectedFrames,
+        telemetry: detector.getTelemetry(),
+      }
+    }
+
+    const detection = detector.detectAt(mediaTimeMs)
+    const clonedPoses = detection.allPosesLandmarks.map(clonePose)
+    const clonedWorlds = detection.allPosesWorldLandmarks.map(clonePose)
+    if (clonedPoses.length > 0 && clonedPoses[0].length > 0) {
+      poseDetectedFrames += 1
+    }
+
+    const frame: PoseFrameInput = {
+      timestampMs: mediaTimeMs,
+      landmarks: clonedPoses[0] ?? [],
+      worldLandmarks: clonedWorlds[0],
+      allPosesLandmarks: clonedPoses,
+      frameLuma: detection.frameLuma,
+    }
+    frames.push(frame)
+
+    onFramePreview?.(frame, i + 1, totalFrames)
+    onProgress?.({
+      phase: 'DECODING',
+      frameIndex: i + 1,
+      totalFrames,
+      mediaTimeMs,
+      durationMs,
+    })
+
+    // Macrotask yield keeps UI responsive and continues cleanly in background tabs.
+    await yieldFn()
+  }
+
+  return {
+    ok: true,
+    frames,
+    durationMs,
+    telemetry: detector.getTelemetry(),
+  }
+}
+
+function isSampleStandingCandidate(
+  s: ScannedSample,
+  criteria: StandingWindowCriteria,
+  minHipKneeSpan: number,
+): boolean {
+  return (
+    s.allPassed &&
+    s.usable &&
+    s.isPosturePlausible &&
+    s.kneeAngleDeg !== null &&
+    s.kneeAngleDeg >= criteria.minAngleDeg &&
+    s.hipToKneeSpan !== null &&
+    s.hipToKneeSpan >= minHipKneeSpan &&
+    s.shinLength !== null &&
+    s.ankleY !== null
+  )
+}
+
+function evaluateStandingWindow(
+  samples: readonly ScannedSample[],
+  start: number,
+  end: number,
+  criteria: StandingWindowCriteria,
+  protocol: ExerciseProtocolConfig,
+): StandingBaseline | null {
+  if (start < 0 || end >= samples.length || end < start) return null
+
+  const angles: number[] = []
+  const spans: number[] = []
+  const shins: number[] = []
+  const ankleYs: number[] = []
+
+  let minA = Number.POSITIVE_INFINITY
+  let maxA = Number.NEGATIVE_INFINITY
+  let minSpan = Number.POSITIVE_INFINITY
+  let maxSpan = Number.NEGATIVE_INFINITY
+  let minAnkle = Number.POSITIVE_INFINITY
+  let maxAnkle = Number.NEGATIVE_INFINITY
+
+  for (let i = start; i <= end; i += 1) {
+    const s = samples[i]
+    if (!isSampleStandingCandidate(s, criteria, protocol.calibrationMinHipKneeSpan)) {
+      return null
+    }
+    const a = s.kneeAngleDeg!
+    const sp = s.hipToKneeSpan!
+    const sh = s.shinLength!
+    const ay = s.ankleY!
+
+    angles.push(a)
+    spans.push(sp)
+    shins.push(sh)
+    ankleYs.push(ay)
+
+    if (a < minA) minA = a
+    if (a > maxA) maxA = a
+    if (sp < minSpan) minSpan = sp
+    if (sp > maxSpan) maxSpan = sp
+    if (ay < minAnkle) minAnkle = ay
+    if (ay > maxAnkle) maxAnkle = ay
+  }
+
+  if (maxA - minA > criteria.maxAngleSpreadDeg) return null
+  const medSpan = Math.max(0.06, median(spans))
+  if ((maxSpan - minSpan) / Math.max(0.04, medSpan) > criteria.maxSpanRelSpread) return null
+  if (maxAnkle - minAnkle > criteria.maxAnkleDrift) return null
+
+  return {
+    standingAngleDeg: median(angles),
+    standingHipToKneeSpan: medSpan,
+    standingShinLength: Math.max(0.05, median(shins)),
+    standingAnkleY: median(ankleYs),
+    calibratedAtMs: samples[end].timestampMs,
+  }
+}
+
+function buildBaselineFromSamples(
+  selected: readonly ScannedSample[],
+  calibratedAtMs: number,
+): StandingBaseline {
+  const angles = selected.map((s) => s.kneeAngleDeg!)
+  const spans = selected.map((s) => s.hipToKneeSpan!)
+  const shins = selected.map((s) => s.shinLength!)
+  const ankleYs = selected.map((s) => s.ankleY!)
+  return {
+    standingAngleDeg: median(angles),
+    standingHipToKneeSpan: Math.max(0.06, median(spans)),
+    standingShinLength: Math.max(0.05, median(shins)),
+    standingAnkleY: median(ankleYs),
+    calibratedAtMs,
+  }
+}
+
+function findLeadInBaseline(
+  samples: readonly ScannedSample[],
+  protocol: ExerciseProtocolConfig,
+): { baseline: StandingBaseline; endIndex: number } | null {
+  let firstSquatFlexionIdx = samples.length
+  for (let i = 0; i < samples.length; i += 1) {
+    const s = samples[i]
+    if (s.usable && s.kneeAngleDeg !== null && s.kneeAngleDeg < 142) {
+      firstSquatFlexionIdx = i
+      break
+    }
+  }
+
+  if (firstSquatFlexionIdx < protocol.calibrationFrames) {
+    return null
+  }
+
+  const criteria: StandingWindowCriteria = {
+    minAngleDeg: protocol.calibrationMinAngleDeg,
+    maxAngleSpreadDeg: 12,
+    maxSpanRelSpread: 0.1,
+    maxAnkleDrift: 0.035,
+  }
+
+  for (let start = 0; start <= firstSquatFlexionIdx - protocol.calibrationFrames; start += 1) {
+    if (!isSampleStandingCandidate(samples[start], criteria, protocol.calibrationMinHipKneeSpan)) {
+      continue
+    }
+
+    let initialEnd = -1
+    let minA = Number.POSITIVE_INFINITY
+    let maxA = Number.NEGATIVE_INFINITY
+    let minSpan = Number.POSITIVE_INFINITY
+    let maxSpan = Number.NEGATIVE_INFINITY
+    let minAnkle = Number.POSITIVE_INFINITY
+    let maxAnkle = Number.NEGATIVE_INFINITY
+
+    for (let end = start; end < firstSquatFlexionIdx; end += 1) {
+      const s = samples[end]
+      if (!isSampleStandingCandidate(s, criteria, protocol.calibrationMinHipKneeSpan)) break
+      const a = s.kneeAngleDeg!
+      const sp = s.hipToKneeSpan!
+      const ay = s.ankleY!
+      if (a < minA) minA = a
+      if (a > maxA) maxA = a
+      if (sp < minSpan) minSpan = sp
+      if (sp > maxSpan) maxSpan = sp
+      if (ay < minAnkle) minAnkle = ay
+      if (ay > maxAnkle) maxAnkle = ay
+
+      if (maxA - minA > criteria.maxAngleSpreadDeg) break
+      if (maxAnkle - minAnkle > criteria.maxAnkleDrift) break
+
+      const count = end - start + 1
+      const elapsed = s.timestampMs - samples[start].timestampMs
+      if (count >= protocol.calibrationFrames && elapsed >= protocol.calibrationMinDurationMs) {
+        const baseline = evaluateStandingWindow(samples, start, end, criteria, protocol)
+        if (baseline) {
+          initialEnd = end
+          break
+        }
+      }
+    }
+
+    if (initialEnd < 0) continue
+
+    let bestEnd = initialEnd
+    let bestBaseline = evaluateStandingWindow(samples, start, initialEnd, criteria, protocol)!
+
+    for (let end = initialEnd + 1; end < firstSquatFlexionIdx; end += 1) {
+      if (samples[end].timestampMs - samples[start].timestampMs > 1500) break
+      const grown = evaluateStandingWindow(samples, start, end, criteria, protocol)
+      if (!grown) break
+      bestEnd = end
+      bestBaseline = grown
+    }
+
+    return { baseline: bestBaseline, endIndex: bestEnd }
+  }
+
+  return null
+}
+
+function findLongestRecoveredHold(
+  samples: readonly ScannedSample[],
+  protocol: ExerciseProtocolConfig,
+): StandingBaseline | null {
+  const minFrames = 15
+  const minDurationMs = 500
+  const criteria: StandingWindowCriteria = {
+    minAngleDeg: 158,
+    maxAngleSpreadDeg: 10,
+    maxSpanRelSpread: 0.08,
+    maxAnkleDrift: 0.035,
+  }
+
+  let bestLength = 0
+  let bestBaseline: StandingBaseline | null = null
+
+  let start = 0
+  while (start <= samples.length - minFrames) {
+    if (!isSampleStandingCandidate(samples[start], criteria, protocol.calibrationMinHipKneeSpan)) {
+      start += 1
+      continue
+    }
+
+    let minA = Number.POSITIVE_INFINITY
+    let maxA = Number.NEGATIVE_INFINITY
+    let minAnkle = Number.POSITIVE_INFINITY
+    let maxAnkle = Number.NEGATIVE_INFINITY
+    let longestEnd = -1
+
+    for (let end = start; end < samples.length; end += 1) {
+      const s = samples[end]
+      if (!isSampleStandingCandidate(s, criteria, protocol.calibrationMinHipKneeSpan)) break
+      const a = s.kneeAngleDeg!
+      const ay = s.ankleY!
+      if (a < minA) minA = a
+      if (a > maxA) maxA = a
+      if (ay < minAnkle) minAnkle = ay
+      if (ay > maxAnkle) maxAnkle = ay
+      if (maxA - minA > criteria.maxAngleSpreadDeg) break
+      if (maxAnkle - minAnkle > criteria.maxAnkleDrift) break
+      longestEnd = end
+    }
+
+    if (longestEnd >= start) {
+      let validEnd = -1
+      let candidateBaseline: StandingBaseline | null = null
+      for (let end = longestEnd; end >= start + minFrames - 1; end -= 1) {
+        if (samples[end].timestampMs - samples[start].timestampMs < minDurationMs) break
+        const evaluated = evaluateStandingWindow(samples, start, end, criteria, protocol)
+        if (evaluated) {
+          validEnd = end
+          candidateBaseline = evaluated
+          break
+        }
+      }
+
+      if (candidateBaseline && validEnd >= start) {
+        const len = validEnd - start + 1
+        if (
+          len > bestLength ||
+          (len === bestLength &&
+            bestBaseline !== null &&
+            candidateBaseline.standingAngleDeg > bestBaseline.standingAngleDeg)
+        ) {
+          bestLength = len
+          bestBaseline = candidateBaseline
+        }
+        start = validEnd + 1
+        continue
+      }
+    }
+
+    start += 1
+  }
+
+  return bestBaseline
+}
+
+function findInterRepPlateausBaseline(
+  samples: readonly ScannedSample[],
+  protocol: ExerciseProtocolConfig,
+): StandingBaseline | null {
+  const minFrames = 6
+  const minDurationMs = 200
+  const criteria: StandingWindowCriteria = {
+    minAngleDeg: 160,
+    maxAngleSpreadDeg: 8,
+    maxSpanRelSpread: 0.06,
+    maxAnkleDrift: 0.025,
+  }
+
+  const plateaus: PlateauCandidate[] = []
+  let i = 0
+  while (i <= samples.length - minFrames) {
+    if (!isSampleStandingCandidate(samples[i], criteria, protocol.calibrationMinHipKneeSpan)) {
+      i += 1
+      continue
+    }
+
+    let minA = Number.POSITIVE_INFINITY
+    let maxA = Number.NEGATIVE_INFINITY
+    let minAnkle = Number.POSITIVE_INFINITY
+    let maxAnkle = Number.NEGATIVE_INFINITY
+    let runEnd = i
+
+    for (let j = i; j < samples.length; j += 1) {
+      const s = samples[j]
+      if (!isSampleStandingCandidate(s, criteria, protocol.calibrationMinHipKneeSpan)) break
+      const a = s.kneeAngleDeg!
+      const ay = s.ankleY!
+      if (a < minA) minA = a
+      if (a > maxA) maxA = a
+      if (ay < minAnkle) minAnkle = ay
+      if (ay > maxAnkle) maxAnkle = ay
+      if (maxA - minA > criteria.maxAngleSpreadDeg) break
+      if (maxAnkle - minAnkle > criteria.maxAnkleDrift) break
+      runEnd = j
+    }
+
+    let validEnd = -1
+    let plateauBaseline: StandingBaseline | null = null
+    for (let end = runEnd; end >= i + minFrames - 1; end -= 1) {
+      if (samples[end].timestampMs - samples[i].timestampMs < minDurationMs) break
+      const evaluated = evaluateStandingWindow(samples, i, end, criteria, protocol)
+      if (evaluated) {
+        validEnd = end
+        plateauBaseline = evaluated
+        break
+      }
+    }
+
+    if (plateauBaseline && validEnd >= i) {
+      plateaus.push({
+        start: i,
+        end: validEnd,
+        startMs: samples[i].timestampMs,
+        endMs: samples[validEnd].timestampMs,
+        medAngle: plateauBaseline.standingAngleDeg,
+        medSpan: plateauBaseline.standingHipToKneeSpan,
+        medAnkleY: plateauBaseline.standingAnkleY,
+        baseline: plateauBaseline,
+      })
+      i = validEnd + 1
+    } else {
+      i += 1
+    }
+  }
+
+  if (plateaus.length < 2) return null
+
+  const agree = (a: PlateauCandidate, b: PlateauCandidate): boolean => {
+    const angleOk = Math.abs(a.medAngle - b.medAngle) <= 8
+    const maxSpan = Math.max(a.medSpan, b.medSpan, 0.04)
+    const spanOk = Math.abs(a.medSpan - b.medSpan) / maxSpan <= 0.08
+    const ankleOk = Math.abs(a.medAnkleY - b.medAnkleY) <= 0.035
+    return angleOk && spanOk && ankleOk
+  }
+
+  let bestGroup: PlateauCandidate[] = []
+  let bestFrameCount = 0
+
+  for (let aIdx = 0; aIdx < plateaus.length; aIdx += 1) {
+    const anchor = plateaus[aIdx]
+    const group: PlateauCandidate[] = [anchor]
+    for (let bIdx = 0; bIdx < plateaus.length; bIdx += 1) {
+      if (aIdx === bIdx) continue
+      const other = plateaus[bIdx]
+      if (!agree(anchor, other)) continue
+      const separated =
+        other.startMs - anchor.endMs >= 800 || anchor.startMs - other.endMs >= 800
+      if (separated || group.some((g) => g.startMs - other.endMs >= 800 || other.startMs - g.endMs >= 800)) {
+        group.push(other)
+      }
+    }
+
+    if (group.length < 2) continue
+    // Confirm at least one pair is truly separated by >= 800 ms.
+    let hasSeparatedPair = false
+    for (let x = 0; x < group.length && !hasSeparatedPair; x += 1) {
+      for (let y = x + 1; y < group.length; y += 1) {
+        if (
+          group[y].startMs - group[x].endMs >= 800 ||
+          group[x].startMs - group[y].endMs >= 800
+        ) {
+          hasSeparatedPair = true
+          break
+        }
+      }
+    }
+    if (!hasSeparatedPair) continue
+
+    const frameCount = group.reduce((acc, p) => acc + (p.end - p.start + 1), 0)
+    if (group.length > bestGroup.length || (group.length === bestGroup.length && frameCount > bestFrameCount)) {
+      bestGroup = group
+      bestFrameCount = frameCount
+    }
+  }
+
+  if (bestGroup.length < 2) return null
+
+  const pooled: ScannedSample[] = []
+  let latestMs = 0
+  for (const p of bestGroup) {
+    for (let idx = p.start; idx <= p.end; idx += 1) {
+      pooled.push(samples[idx])
+    }
+    if (p.endMs > latestMs) latestMs = p.endMs
+  }
+  return buildBaselineFromSamples(pooled, latestMs)
+}
+
+function mapDominantGateFailure(
+  samples: readonly ScannedSample[],
+  fallback: VideoFailureReason,
+  minShare: number,
+): VideoFailureReason {
+  if (samples.length === 0) return fallback
+  const counts = new Map<ReadinessGateId, number>()
+  let blockingTotal = 0
+
+  for (const s of samples) {
+    if (!s.allPassed && s.primaryBlockingGate) {
+      blockingTotal += 1
+      counts.set(s.primaryBlockingGate, (counts.get(s.primaryBlockingGate) ?? 0) + 1)
+    }
+  }
+
+  if (blockingTotal === 0) return fallback
+
+  let dominantGate: ReadinessGateId | null = null
+  let dominantCount = 0
+  for (const [gate, count] of counts.entries()) {
+    if (count > dominantCount) {
+      dominantGate = gate
+      dominantCount = count
+    }
+  }
+
+  if (!dominantGate || dominantCount / samples.length < minShare) {
+    return fallback
+  }
+
+  switch (dominantGate) {
+    case ReadinessGateId.FULL_BODY_FRAMED:
+      return 'FULL_BODY_NOT_VISIBLE'
+    case ReadinessGateId.DISTANCE_OK:
+      return 'DISTANCE_UNSUITABLE'
+    case ReadinessGateId.CONFIDENCE_AND_LIGHTING_OK:
+      return 'LOW_LIGHT_OR_CONFIDENCE'
+    case ReadinessGateId.SINGLE_ATHLETE_FOREGROUND:
+      return 'MULTIPLE_ATHLETES'
+    case ReadinessGateId.PERSON_DETECTED:
+      return 'NO_POSE_DETECTED'
+    case ReadinessGateId.VIEWPOINT_SUITABLE:
+    default:
+      return fallback
+  }
+}
+
+function isFrameInStandingBand(
+  sample: ScannedSample,
+  baseline: StandingBaseline,
+  protocol: ExerciseProtocolConfig,
+): boolean {
+  if (
+    !sample.allPassed ||
+    !sample.usable ||
+    !sample.isPosturePlausible ||
+    sample.kneeAngleDeg === null ||
+    sample.hipToKneeSpan === null ||
+    sample.shinLength === null ||
+    sample.ankleY === null
+  ) {
+    return false
+  }
+  const ankleDrifted = Math.abs(sample.ankleY - baseline.standingAnkleY) > protocol.maxAnkleDrift
+  if (ankleDrifted) return false
+  const shinScale = Math.max(
+    0.78,
+    Math.min(1.25, sample.shinLength / Math.max(0.05, baseline.standingShinLength)),
+  )
+  const ratio = sample.hipToKneeSpan / Math.max(0.04, baseline.standingHipToKneeSpan * shinScale)
+  return (
+    ratio >= protocol.standingReturnRatioMin &&
+    sample.kneeAngleDeg >= baseline.standingAngleDeg - protocol.standingReturnAngleMarginDeg
+  )
+}
+
+/**
+ * Pure two-path uploaded-video squat analyzer.
+ * Reuses the exact SquatFeatureExtractor, evaluateCameraReadiness,
+ * DEFAULT_SQUAT_PROTOCOL, and SquatStateMachine validation rules.
+ */
+export function analyzeUploadedPoseSequence(
+  frames: readonly PoseFrameInput[],
+  meta: UploadedSequenceMeta,
+  protocol: ExerciseProtocolConfig = DEFAULT_SQUAT_PROTOCOL,
+): UploadedSequenceAnalysis {
+  const computedDuration =
+    meta.videoDurationMs > 0
+      ? meta.videoDurationMs
+      : frames.length >= 2
+        ? frames[frames.length - 1].timestampMs - frames[0].timestampMs
+        : 0
+
+  if (computedDuration < UPLOAD_LIMITS.MIN_CLIP_DURATION_MS) {
+    return {
+      report: buildFailureReport({
+        fileName: meta.fileName,
+        status: 'CLIP_TOO_SHORT',
+        reason: 'CLIP_UNDER_MIN_DURATION',
+        videoDurationMs: computedDuration,
+        processedFrames: frames.length,
+        poseDetectedFrames: frames.filter((f) => f.landmarks.length > 0).length,
+      }),
+      attempts: [],
+      baseline: null,
+    }
+  }
+
+  if (computedDuration > UPLOAD_LIMITS.MAX_CLIP_DURATION_MS) {
+    return {
+      report: buildFailureReport({
+        fileName: meta.fileName,
+        status: 'CLIP_TOO_SHORT',
+        reason: 'CLIP_OVER_MAX_DURATION',
+        videoDurationMs: computedDuration,
+        processedFrames: frames.length,
+        poseDetectedFrames: frames.filter((f) => f.landmarks.length > 0).length,
+      }),
+      attempts: [],
+      baseline: null,
+    }
+  }
+
+  const extractor = new SquatFeatureExtractor({ minVisibility: protocol.minVisibility })
+  const samples: ScannedSample[] = []
+  let poseDetectedFrames = 0
+  let usableFrames = 0
+
+  for (let i = 0; i < frames.length; i += 1) {
+    const frame = frames[i]
+    const hasPose = frame.landmarks.length > 0 || (frame.allPosesLandmarks?.length ?? 0) > 0
+    if (hasPose) poseDetectedFrames += 1
+
+    const features = extractor.update(frame)
+    const readiness = evaluateCameraReadiness(frame, features.viewpoint)
+
+    const isUsable =
+      features.usable &&
+      features.kneeAngleDeg !== null &&
+      features.hipToKneeSpan !== null &&
+      features.shinLength !== null &&
+      features.ankleY !== null
+    if (isUsable) usableFrames += 1
+
+    samples.push({
+      index: i,
+      timestampMs: frame.timestampMs,
+      allPassed: readiness.allPassed,
+      usable: isUsable,
+      isPosturePlausible: features.isPosturePlausible,
+      kneeAngleDeg: features.kneeAngleDeg,
+      hipToKneeSpan: features.hipToKneeSpan,
+      shinLength: features.shinLength,
+      ankleY: features.ankleY,
+      primaryBlockingGate: readiness.primaryBlockingGate,
+      lightingLow: readiness.lightingLow,
+    })
+  }
+
+  const processedFrames = frames.length
+  const trackingAvailabilityPct =
+    processedFrames > 0 ? Math.round((poseDetectedFrames / processedFrames) * 1000) / 10 : 0
+
+  if (poseDetectedFrames === 0) {
+    return {
+      report: {
+        analysisStatus: 'INSUFFICIENT_POSE_TRACKING',
+        failureReason: 'NO_POSE_DETECTED',
+        calibrationMode: 'NONE',
+        videoDurationMs: Math.round(computedDuration),
+        processedFrames,
+        poseDetectedFrames,
+        trackingAvailabilityPct,
+        openingPartialSkipped: false,
+        fileName: meta.fileName,
+      },
+      attempts: [],
+      baseline: null,
+    }
+  }
+
+  if (usableFrames < 12 || trackingAvailabilityPct < 25) {
+    return {
+      report: {
+        analysisStatus: 'INSUFFICIENT_POSE_TRACKING',
+        failureReason: mapDominantGateFailure(samples, 'LOW_LIGHT_OR_CONFIDENCE', 0.35),
+        calibrationMode: 'NONE',
+        videoDurationMs: Math.round(computedDuration),
+        processedFrames,
+        poseDetectedFrames,
+        trackingAvailabilityPct,
+        openingPartialSkipped: false,
+        fileName: meta.fileName,
+      },
+      attempts: [],
+      baseline: null,
+    }
+  }
+
+  // Path 1: Validated standing lead-in before first squat flexion.
+  const leadIn = findLeadInBaseline(samples, protocol)
+  let calibrationMode: VideoCalibrationMode = 'NONE'
+  let baseline: StandingBaseline | null = null
+  let replayStartIndex = 0
+  let openingPartialSkipped = false
+
+  if (leadIn) {
+    calibrationMode = 'STANDING_LEAD_IN'
+    baseline = leadIn.baseline
+    replayStartIndex = leadIn.endIndex + 1
+    openingPartialSkipped = false
+  } else {
+    // Path 2A: Recovered contiguous upright hold anywhere in clip.
+    const holdBaseline = findLongestRecoveredHold(samples, protocol)
+    if (holdBaseline) {
+      calibrationMode = 'RECOVERED_UPRIGHT_HOLD'
+      baseline = holdBaseline
+      replayStartIndex = 0
+      openingPartialSkipped = !isFrameInStandingBand(samples[0], holdBaseline, protocol)
+    } else {
+      // Path 2B: Agreeing inter-rep upright plateaus separated by >= 800 ms.
+      const plateauBaseline = findInterRepPlateausBaseline(samples, protocol)
+      if (plateauBaseline) {
+        calibrationMode = 'INTER_REP_UPRIGHT_PLATEAUS'
+        baseline = plateauBaseline
+        replayStartIndex = 0
+        openingPartialSkipped = !isFrameInStandingBand(samples[0], plateauBaseline, protocol)
+      }
+    }
+  }
+
+  if (!baseline || calibrationMode === 'NONE') {
+    return {
+      report: {
+        analysisStatus: 'CALIBRATION_FAILED',
+        failureReason: mapDominantGateFailure(samples, 'NO_STABLE_STANDING_POSE', 0.4),
+        calibrationMode: 'NONE',
+        videoDurationMs: Math.round(computedDuration),
+        processedFrames,
+        poseDetectedFrames,
+        trackingAvailabilityPct,
+        openingPartialSkipped: false,
+        fileName: meta.fileName,
+      },
+      attempts: [],
+      baseline: null,
+    }
+  }
+
+  // Deterministic replay through the exact existing SquatStateMachine.
+  const fsm = new SquatStateMachine(protocol)
+  fsm.seedVerifiedBaseline(baseline, {
+    awaitInitialStanding: openingPartialSkipped,
+  })
+
+  for (let i = replayStartIndex; i < frames.length; i += 1) {
+    fsm.update(frames[i])
+  }
+
+  const attempts = fsm.getHistory().map((a) => ({ ...a }))
+
+  return {
+    report: {
+      analysisStatus: 'COMPLETED',
+      failureReason: null,
+      calibrationMode,
+      videoDurationMs: Math.round(computedDuration),
+      processedFrames,
+      poseDetectedFrames,
+      trackingAvailabilityPct,
+      openingPartialSkipped,
+      fileName: meta.fileName,
+    },
+    attempts,
+    baseline,
+  }
+}
+
+export function buildUploadedVideoSession(params: {
+  sessionId: string
+  athleteName: string
+  language: Language
+  mode: WorkoutMode
+  protocolVersion?: string
+  startedAtIso?: string
+  endedAtIso?: string
+  analysis: UploadedSequenceAnalysis
+  telemetry: RuntimeTelemetry
+}): StoredWorkoutSession {
+  const nowIso = new Date().toISOString()
+  const { report, attempts } = params.analysis
+  return {
+    sessionId: params.sessionId,
+    athleteName: params.athleteName.trim(),
+    exerciseId: 'squat',
+    protocolVersion: params.protocolVersion ?? DEFAULT_SQUAT_PROTOCOL.version,
+    mode: params.mode,
+    source: 'local_video',
+    startedAtIso: params.startedAtIso ?? nowIso,
+    endedAtIso: params.endedAtIso ?? nowIso,
+    workoutDurationMs: Math.round(report.videoDurationMs),
+    // Uploaded clips are ALWAYS tagged UNVERIFIED_UPLOAD even when scored.
+    verificationStatus: VerificationStatus.UNVERIFIED_UPLOAD,
+    syncState: 'SAVED_LOCAL',
+    dataProvenance: 'MEASURED',
+    attempts: attempts.map((a) => ({ ...a })),
+    metrics: computeSessionMetrics(attempts),
+    telemetry: {
+      ...params.telemetry,
+      processedFrames: report.processedFrames,
+      poseDetectedFrames: report.poseDetectedFrames,
+      trackingAvailabilityPct: report.trackingAvailabilityPct,
+    },
+    language: params.language,
+    videoAnalysis: { ...report },
+  }
+}
+
+function waitForEventWithTimeout(
+  target: EventTarget,
+  successEvent: string,
+  errorEvent: string,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'))
+      return
+    }
+
+    const cleanup = () => {
+      window.clearTimeout(timer)
+      target.removeEventListener(successEvent, onSuccess)
+      target.removeEventListener(errorEvent, onError)
+      signal?.removeEventListener('abort', onAbort)
+    }
+
+    const onSuccess = () => {
+      cleanup()
+      resolve()
+    }
+    const onError = () => {
+      cleanup()
+      reject(new Error(`Media event failed: ${errorEvent}`))
+    }
+    const onAbort = () => {
+      cleanup()
+      reject(new DOMException('Aborted', 'AbortError'))
+    }
+
+    const timer = window.setTimeout(() => {
+      cleanup()
+      reject(new Error(`Media event timed out waiting for ${successEvent}`))
+    }, timeoutMs)
+
+    target.addEventListener(successEvent, onSuccess, { once: true })
+    target.addEventListener(errorEvent, onError, { once: true })
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
+/**
+ * Browser HTMLVideoElement adapter for sequential decoding.
+ * Validates metadata, dimensions, error events, and seek completion.
+ */
+export async function createHtmlVideoSequentialSource(
+  videoEl: HTMLVideoElement,
+  objectUrl: string,
+  signal?: AbortSignal,
+): Promise<SequentialVideoSource> {
+  videoEl.pause()
+  videoEl.muted = true
+  videoEl.playsInline = true
+  videoEl.preload = 'auto'
+  videoEl.src = objectUrl
+
+  const loadPromise =
+    videoEl.readyState >= 1
+      ? Promise.resolve()
+      : waitForEventWithTimeout(videoEl, 'loadedmetadata', 'error', 10_000, signal)
+  videoEl.load()
+  await loadPromise
+
+  if (videoEl.readyState < 2) {
+    await waitForEventWithTimeout(videoEl, 'loadeddata', 'error', 10_000, signal)
+  }
+
+  const durationMs =
+    Number.isFinite(videoEl.duration) && videoEl.duration > 0 ? videoEl.duration * 1000 : 0
+  const width = videoEl.videoWidth
+  const height = videoEl.videoHeight
+
+  return {
+    getDurationMs: () => durationMs,
+    getDimensions: () => ({ width, height }),
+    async seekToMs(targetMs: number, abortSignal?: AbortSignal): Promise<void> {
+      const targetSec = Math.max(0, targetMs / 1000)
+      if (videoEl.readyState >= 2 && Math.abs(videoEl.currentTime - targetSec) < 0.001) {
+        return
+      }
+      const seekPromise = waitForEventWithTimeout(
+        videoEl,
+        'seeked',
+        'error',
+        5_000,
+        abortSignal,
+      )
+      videoEl.currentTime = targetSec
+      await seekPromise
+    },
+    dispose(): void {
+      videoEl.pause()
+      videoEl.removeAttribute('src')
+      videoEl.load()
+    },
+  }
+}
+
+/**
+ * Browser PoseFrameDetector wrapper that downscales high-resolution videos
+ * (> 640 px) onto a single reusable offscreen canvas before inference.
+ */
+export function createScaledCanvasPoseDetector(
+  provider: MediaPipePoseProvider,
+  videoEl: HTMLVideoElement,
+): { detector: PoseFrameDetector; dispose: () => void } {
+  const maxDim = UPLOAD_LIMITS.MAX_INFERENCE_DIMENSION
+  let workCanvas: HTMLCanvasElement | null = null
+  let workCtx: CanvasRenderingContext2D | null = null
+
+  const getInferenceSource = (): HTMLVideoElement | HTMLCanvasElement => {
+    const w = videoEl.videoWidth
+    const h = videoEl.videoHeight
+    if (w <= maxDim && h <= maxDim) {
+      return videoEl
+    }
+    const scale = maxDim / Math.max(w, h)
+    const targetW = Math.max(1, Math.round(w * scale))
+    const targetH = Math.max(1, Math.round(h * scale))
+    if (!workCanvas) {
+      workCanvas = document.createElement('canvas')
+      workCtx = workCanvas.getContext('2d')
+    }
+    if (!workCtx) {
+      return videoEl
+    }
+    if (workCanvas.width !== targetW || workCanvas.height !== targetH) {
+      workCanvas.width = targetW
+      workCanvas.height = targetH
+    }
+    workCtx.drawImage(videoEl, 0, 0, targetW, targetH)
+    return workCanvas
+  }
+
+  return {
+    detector: {
+      startNewStream: (gapMs?: number) => provider.startNewStream(gapMs),
+      detectAt: (timestampMs: number) => provider.detectFrame(getInferenceSource(), timestampMs),
+      getTelemetry: () => provider.getTelemetry(),
+    },
+    dispose: () => {
+      workCanvas = null
+      workCtx = null
+    },
+  }
+}

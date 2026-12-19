@@ -1,3 +1,8 @@
+import type {
+  VideoAnalysisStatus,
+  VideoCalibrationMode,
+  VideoFailureReason,
+} from '../analytics/sessionMetrics'
 import type { ReadinessGateId, RepReasonCode, SquatPhase, VerificationStatus } from '../exercises/types'
 
 export type Language = 'en' | 'ta'
@@ -128,6 +133,21 @@ export interface TranslationDictionary {
   draftRecoveredNotice: string
   viewSampleRoadmapNote: string
   uploadBanner: string
+  uploadGuideTitle: string
+  uploadGuideSteps: readonly [string, string, string, string]
+  uploadAnalyzingTitle: string
+  uploadAnalyzingFrames: string
+  uploadCancelBtn: string
+  uploadCancelledToast: string
+  videoDurationLabel: string
+  framesProcessedLabel: string
+  poseDetectedLabel: string
+  calibrationMethodLabel: string
+  analysisStatusLabel: string
+  openingPartialSkippedNote: string
+  calibrationModes: Record<VideoCalibrationMode, string>
+  videoAnalysisStatuses: Record<VideoAnalysisStatus, string>
+  videoFailureExplanations: Record<Exclude<VideoFailureReason, null>, string>
   cameraPausedVisibility: string
   outcomes: {
     ACCEPTED_REP: string

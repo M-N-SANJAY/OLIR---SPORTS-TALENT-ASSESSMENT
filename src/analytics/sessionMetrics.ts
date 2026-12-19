@@ -20,6 +20,46 @@ export interface SessionSummaryMetrics {
   reasonBreakdown: Partial<Record<RepReasonCode, number>>
 }
 
+export type VideoAnalysisStatus =
+  | 'COMPLETED'
+  | 'CALIBRATION_FAILED'
+  | 'INSUFFICIENT_POSE_TRACKING'
+  | 'CLIP_TOO_SHORT'
+  | 'VIDEO_DECODE_FAILED'
+  | 'FILE_TOO_LARGE'
+
+export type VideoFailureReason =
+  | 'NO_STABLE_STANDING_POSE'
+  | 'FULL_BODY_NOT_VISIBLE'
+  | 'DISTANCE_UNSUITABLE'
+  | 'LOW_LIGHT_OR_CONFIDENCE'
+  | 'MULTIPLE_ATHLETES'
+  | 'NO_POSE_DETECTED'
+  | 'CLIP_UNDER_MIN_DURATION'
+  | 'CLIP_OVER_MAX_DURATION'
+  | 'FILE_OVER_MAX_SIZE'
+  | 'DECODE_ERROR'
+  | null
+
+export type VideoCalibrationMode =
+  | 'LIVE_STANDING'
+  | 'STANDING_LEAD_IN'
+  | 'RECOVERED_UPRIGHT_HOLD'
+  | 'INTER_REP_UPRIGHT_PLATEAUS'
+  | 'NONE'
+
+export interface UploadedVideoAnalysisReport {
+  analysisStatus: VideoAnalysisStatus
+  failureReason: VideoFailureReason
+  calibrationMode: VideoCalibrationMode
+  videoDurationMs: number
+  processedFrames: number
+  poseDetectedFrames: number
+  trackingAvailabilityPct: number
+  openingPartialSkipped: boolean
+  fileName: string
+}
+
 export interface StoredWorkoutSession {
   sessionId: string
   athleteName: string
@@ -37,6 +77,7 @@ export interface StoredWorkoutSession {
   metrics: SessionSummaryMetrics
   telemetry: RuntimeTelemetry
   language: 'en' | 'ta'
+  videoAnalysis?: UploadedVideoAnalysisReport
 }
 
 /**

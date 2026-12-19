@@ -87,6 +87,7 @@ function cloneSession(session: StoredWorkoutSession): StoredWorkoutSession {
       reasonBreakdown: { ...session.metrics.reasonBreakdown },
     },
     telemetry: { ...session.telemetry },
+    ...(session.videoAnalysis ? { videoAnalysis: { ...session.videoAnalysis } } : {}),
   }
 }
 

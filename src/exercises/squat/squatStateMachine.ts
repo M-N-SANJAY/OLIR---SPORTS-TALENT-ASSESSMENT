@@ -76,6 +76,8 @@ export class SquatStateMachine {
   private pauseStartedAtMs: number | null
   private pausedEmittedAbort: boolean
   private pausedReason: 'LOW_CONFIDENCE' | 'OUT_OF_FRAME' | 'SECOND_PERSON' | 'LOW_LIGHT' | null
+  private awaitingInitialStanding: boolean
+  private initialStandingDwell: number
   private history: RepAttemptRecord[]
 
   constructor(config: ExerciseProtocolConfig = DEFAULT_SQUAT_PROTOCOL) {
@@ -98,6 +100,8 @@ export class SquatStateMachine {
     this.pauseStartedAtMs = null
     this.pausedEmittedAbort = false
     this.pausedReason = null
+    this.awaitingInitialStanding = false
+    this.initialStandingDwell = 0
     this.history = []
   }
 
@@ -136,6 +140,8 @@ export class SquatStateMachine {
     this.pauseStartedAtMs = null
     this.pausedEmittedAbort = false
     this.pausedReason = null
+    this.awaitingInitialStanding = false
+    this.initialStandingDwell = 0
     this.history = []
   }
 
@@ -148,7 +154,32 @@ export class SquatStateMachine {
     this.pauseStartedAtMs = null
     this.pausedEmittedAbort = false
     this.pausedReason = null
+    this.awaitingInitialStanding = false
+    this.initialStandingDwell = 0
     this.phase = SquatPhase.UNREADY
+  }
+
+  /**
+   * Seeds an externally verified standing baseline (used for deterministic
+   * uploaded-video replay) without altering any live-webcam validation rules.
+   * When awaitInitialStanding is true, partial opening movement is ignored
+   * until the athlete holds the standing band for standingDwellFrames.
+   */
+  seedVerifiedBaseline(
+    baseline: StandingBaseline,
+    options?: { awaitInitialStanding?: boolean },
+  ): void {
+    this.extractor.reset()
+    this.clearCalibration()
+    this.activeCycle = null
+    this.pausedFromPhase = null
+    this.pauseStartedAtMs = null
+    this.pausedEmittedAbort = false
+    this.pausedReason = null
+    this.baseline = { ...baseline }
+    this.phase = SquatPhase.READY_STANDING
+    this.awaitingInitialStanding = Boolean(options?.awaitInitialStanding)
+    this.initialStandingDwell = 0
   }
 
   /**
@@ -163,6 +194,8 @@ export class SquatStateMachine {
     this.pauseStartedAtMs = null
     this.pausedEmittedAbort = false
     this.pausedReason = null
+    this.awaitingInitialStanding = false
+    this.initialStandingDwell = 0
     if (this.baseline !== null) {
       this.phase = SquatPhase.READY_STANDING
     } else {
@@ -521,6 +554,32 @@ export class SquatStateMachine {
     )
     const flexionDrop = baseline.standingAngleDeg - kneeAngle
     const ankleDrifted = Math.abs(features.ankleY - baseline.standingAnkleY) > this.config.maxAnkleDrift
+
+    if (this.awaitingInitialStanding) {
+      const inStandingBand =
+        descentRatio >= this.config.standingReturnRatioMin &&
+        kneeAngle >= baseline.standingAngleDeg - this.config.standingReturnAngleMarginDeg &&
+        features.isPosturePlausible &&
+        !ankleDrifted
+      if (inStandingBand) {
+        this.initialStandingDwell += 1
+        if (this.initialStandingDwell >= this.config.standingDwellFrames) {
+          this.awaitingInitialStanding = false
+          this.initialStandingDwell = 0
+        }
+      } else {
+        this.initialStandingDwell = 0
+      }
+      return this.buildResult(
+        readiness,
+        descentRatio,
+        kneeAngle,
+        features.confidence,
+        features.viewpoint,
+        features.activeLeg,
+        emittedEvent,
+      )
+    }
 
     switch (this.phase) {
       case SquatPhase.READY_STANDING: {
