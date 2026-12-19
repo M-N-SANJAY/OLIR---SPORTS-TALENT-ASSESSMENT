@@ -4,7 +4,10 @@ import {
   type StoredWorkoutSession,
 } from '../analytics/sessionMetrics'
 import { MediaPipePoseProvider } from '../cv/poseProvider'
-import { DEFAULT_SQUAT_PROTOCOL } from '../exercises/squat/squatProtocol'
+import {
+  squatExerciseModule,
+  type SquatExerciseModule,
+} from '../exercises/squat/squatExerciseModule'
 import {
   BLAZEPOSE,
   type Point3D,
@@ -12,7 +15,6 @@ import {
 } from '../exercises/types'
 import type { Language, TranslationDictionary } from '../i18n/types'
 import {
-  analyzeUploadedPoseSequence,
   buildFailureReport,
   buildUploadedVideoSession,
   createEmptyTelemetry,
@@ -29,6 +31,7 @@ interface UploadedVideoStageProps {
   athleteName: string
   lang: Language
   dict: TranslationDictionary
+  exerciseModule?: SquatExerciseModule
   onComplete: (session: StoredWorkoutSession, sourceFile: File) => void
   onCancel: () => void
 }
@@ -92,16 +95,17 @@ export function UploadedVideoStage({
   athleteName,
   lang,
   dict,
+  exerciseModule = squatExerciseModule,
   onComplete,
   onCancel,
 }: UploadedVideoStageProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const abortRef = useRef<AbortController | null>(null)
-  const callbacksRef = useRef({ onComplete, onCancel, athleteName, lang, mode })
+  const callbacksRef = useRef({ onComplete, onCancel, athleteName, lang, mode, exerciseModule })
   useEffect(() => {
-    callbacksRef.current = { onComplete, onCancel, athleteName, lang, mode }
-  }, [onComplete, onCancel, athleteName, lang, mode])
+    callbacksRef.current = { onComplete, onCancel, athleteName, lang, mode, exerciseModule }
+  }, [onComplete, onCancel, athleteName, lang, mode, exerciseModule])
 
   const [modelLoading, setModelLoading] = useState(true)
   const [delegate, setDelegate] = useState<'GPU' | 'CPU' | 'NONE'>('NONE')
@@ -139,12 +143,14 @@ export function UploadedVideoStage({
         processedFrames,
         poseDetectedFrames,
       })
+      const activeModule = callbacksRef.current.exerciseModule
       const session = buildUploadedVideoSession({
         sessionId: crypto.randomUUID(),
         athleteName: callbacksRef.current.athleteName,
         language: callbacksRef.current.lang,
         mode: callbacksRef.current.mode,
-        protocolVersion: DEFAULT_SQUAT_PROTOCOL.version,
+        exerciseId: activeModule.id,
+        protocolVersion: activeModule.protocolVersion,
         analysis: { report, attempts: [], baseline: null },
         telemetry,
       })
@@ -228,22 +234,20 @@ export function UploadedVideoStage({
         return
       }
 
-      const analysis = analyzeUploadedPoseSequence(
-        extracted.frames,
-        {
-          fileName: file.name,
-          videoDurationMs: extracted.durationMs,
-          telemetry: extracted.telemetry,
-        },
-        DEFAULT_SQUAT_PROTOCOL,
-      )
+      const activeModule = callbacksRef.current.exerciseModule
+      const analysis = activeModule.analyzeUploadedSequence(extracted.frames, {
+        fileName: file.name,
+        videoDurationMs: extracted.durationMs,
+        telemetry: extracted.telemetry,
+      })
 
       const session = buildUploadedVideoSession({
         sessionId: crypto.randomUUID(),
         athleteName: callbacksRef.current.athleteName,
         language: callbacksRef.current.lang,
         mode: callbacksRef.current.mode,
-        protocolVersion: DEFAULT_SQUAT_PROTOCOL.version,
+        exerciseId: activeModule.id,
+        protocolVersion: activeModule.protocolVersion,
         startedAtIso,
         endedAtIso: new Date().toISOString(),
         analysis,

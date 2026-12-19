@@ -4,8 +4,20 @@ import {
   type StoredWorkoutSession,
 } from '../analytics/sessionMetrics'
 import { CoachingArbiter } from '../coaching/coachingArbiter'
-import { DEFAULT_SQUAT_PROTOCOL } from '../exercises/squat/squatProtocol'
-import { SquatStateMachine } from '../exercises/squat/squatStateMachine'
+import {
+  isExerciseModule,
+  type ExerciseAttemptBase,
+  type ExerciseEngineStep,
+  type ExerciseId,
+  type ExerciseModule,
+  type LiveExerciseEngine,
+} from '../exercises/contract'
+import {
+  createSquatExerciseModule,
+  isSquatMeasurements,
+  squatExerciseModule,
+  type SquatMeasurements,
+} from '../exercises/squat/squatExerciseModule'
 import {
   ActiveLeg,
   SquatPhase,
@@ -16,7 +28,7 @@ import {
   type ReadinessEvaluation,
   type RepAttemptRecord,
   type RuntimeTelemetry,
-  type SquatStepResult,
+  type StandingBaseline,
 } from '../exercises/types'
 import type { Language } from '../i18n/types'
 import { resolveVerificationStatus } from '../integrity/sessionContinuity'
@@ -35,24 +47,29 @@ export const EMPTY_TELEMETRY: RuntimeTelemetry = {
 
 export type WorkoutLifecycle = 'idle' | 'calibrating' | 'active' | 'paused' | 'error'
 
-export interface WorkoutViewState {
+export interface WorkoutViewState<
+  TPhase extends string = SquatPhase,
+  TAttempt extends ExerciseAttemptBase = RepAttemptRecord,
+> {
   sessionId: string
   attemptGeneration: number
   frameEpoch: number
+  exerciseId: ExerciseId
+  protocolVersion: string
   source: 'webcam' | 'local_video' | null
   lifecycle: WorkoutLifecycle
   mode: WorkoutMode
   manualPaused: boolean
   visibilityPaused: boolean
   cameraError: CameraErrorCode | null
-  phase: SquatPhase
+  phase: TPhase
   isCalibrated: boolean
   calibrationProgress: number
   readiness: ReadinessEvaluation | null
   validReps: number
   invalidReps: number
   unscoredCount: number
-  attempts: readonly RepAttemptRecord[]
+  attempts: readonly TAttempt[]
   liveMetrics: SessionSummaryMetrics
   elapsedActiveMs: number
   remainingMs: number | null
@@ -62,15 +79,20 @@ export interface WorkoutViewState {
   descentRatio: number | null
   activeLeg: ActiveLeg
   viewpoint: ViewpointKind
-  trackingPausedReason: SquatStepResult['trackingPausedReason']
+  trackingPausedReason: ExerciseEngineStep['trackingPausedReason']
   telemetry: RuntimeTelemetry
 }
 
-export interface ProcessFrameResult {
+export interface ProcessFrameResult<
+  TMeasurement = SquatMeasurements,
+  TAttempt extends ExerciseAttemptBase = RepAttemptRecord,
+  TBaseline = StandingBaseline,
+  TPhase extends string = SquatPhase,
+> {
   accepted: boolean
-  step: SquatStepResult | null
+  step: ExerciseEngineStep<TMeasurement, TAttempt, TBaseline, TPhase> | null
   newlyCalibrated: boolean
-  repEvent: RepAttemptRecord | null
+  repEvent: TAttempt | null
 }
 
 export interface TimerTickResult {
@@ -91,19 +113,27 @@ function createSessionId(nowWallMs: number, generation: number): string {
   return `olir-${nowWallMs}-${generation}-${Math.random().toString(36).slice(2, 8)}`
 }
 
-type StateListener = (state: WorkoutViewState) => void
+type StateListener<TPhase extends string, TAttempt extends ExerciseAttemptBase> = (
+  state: WorkoutViewState<TPhase, TAttempt>,
+) => void
 
 /**
- * Single authoritative owner of workout lifecycle, timers, counters, FSM,
- * coaching cooldowns, frame-epoch invalidation, and fenced draft persistence.
- * Pure TypeScript (zero React/DOM dependencies) for deterministic unit testing.
+ * Single authoritative owner of workout lifecycle, timers, counters, active
+ * exercise engine, coaching cooldowns, frame-epoch invalidation, and fenced
+ * draft persistence. Pure TypeScript (zero React/DOM dependencies).
  */
-export class WorkoutSessionController {
+export class WorkoutSessionController<
+  TMeasurement = SquatMeasurements,
+  TAttempt extends ExerciseAttemptBase = RepAttemptRecord,
+  TBaseline = StandingBaseline,
+  TPhase extends string = SquatPhase,
+  TSummary = SessionSummaryMetrics,
+> {
   private readonly store: SessionStore
-  private readonly protocol: ExerciseProtocolConfig
-  private readonly fsm: SquatStateMachine
+  private exerciseModule: ExerciseModule<TMeasurement, TAttempt, TBaseline, TPhase, TSummary>
+  private engine: LiveExerciseEngine<TMeasurement, TAttempt, TBaseline, TPhase, TSummary>
   private readonly arbiter: CoachingArbiter
-  private readonly listeners: Set<StateListener>
+  private readonly listeners: Set<StateListener<TPhase, TAttempt>>
 
   private sessionId: string
   private attemptGeneration: number
@@ -115,8 +145,8 @@ export class WorkoutSessionController {
   private visibilityPaused: boolean
   private cameraError: CameraErrorCode | null
   private telemetry: RuntimeTelemetry
-  private lastStep: SquatStepResult | null
-  private cachedAttempts: RepAttemptRecord[]
+  private lastStep: ExerciseEngineStep<TMeasurement, TAttempt, TBaseline, TPhase> | null
+  private cachedAttempts: TAttempt[]
   private cachedMetrics: SessionSummaryMetrics
 
   private elapsedActiveMs: number
@@ -132,18 +162,34 @@ export class WorkoutSessionController {
   private lastDraftSaveElapsedMs: number
 
   private lastUiNotifyMs: number
-  private lastNotifiedPhase: SquatPhase | null
+  private lastNotifiedPhase: TPhase | null
   private lastNotifiedCalibBucket: number
   private lastNotifiedBlockingGate: string | null
   private lastNotifiedElapsedSec: number
 
   constructor(
     store: SessionStore,
-    protocol: ExerciseProtocolConfig = DEFAULT_SQUAT_PROTOCOL,
+    moduleOrProtocol:
+      | ExerciseModule<TMeasurement, TAttempt, TBaseline, TPhase, TSummary>
+      | ExerciseProtocolConfig = squatExerciseModule as unknown as ExerciseModule<
+      TMeasurement,
+      TAttempt,
+      TBaseline,
+      TPhase,
+      TSummary
+    >,
   ) {
     this.store = store
-    this.protocol = protocol
-    this.fsm = new SquatStateMachine(protocol)
+    this.exerciseModule = isExerciseModule(moduleOrProtocol)
+      ? (moduleOrProtocol as ExerciseModule<TMeasurement, TAttempt, TBaseline, TPhase, TSummary>)
+      : (createSquatExerciseModule(moduleOrProtocol) as unknown as ExerciseModule<
+          TMeasurement,
+          TAttempt,
+          TBaseline,
+          TPhase,
+          TSummary
+        >)
+    this.engine = this.exerciseModule.createLiveEngine()
     this.arbiter = new CoachingArbiter()
     this.listeners = new Set()
 
@@ -184,7 +230,39 @@ export class WorkoutSessionController {
     return this.arbiter
   }
 
-  subscribe(listener: StateListener): () => void {
+  getExerciseId(): ExerciseId {
+    return this.exerciseModule.id
+  }
+
+  getProtocolVersion(): string {
+    return this.exerciseModule.protocolVersion
+  }
+
+  getExerciseModule(): ExerciseModule<TMeasurement, TAttempt, TBaseline, TPhase, TSummary> {
+    return this.exerciseModule
+  }
+
+  setExerciseModule(
+    nextModule: ExerciseModule<TMeasurement, TAttempt, TBaseline, TPhase, TSummary>,
+  ): boolean {
+    if (this.source !== null || this.finishing) return false
+    this.exerciseModule = nextModule
+    this.engine = nextModule.createLiveEngine()
+    this.attemptGeneration += 1
+    this.frameEpoch += 1
+    this.arbiter.reset()
+    this.lastStep = null
+    this.cachedAttempts = []
+    this.cachedMetrics = computeSessionMetrics([])
+    this.lastNotifiedPhase = null
+    this.lastNotifiedCalibBucket = -1
+    this.lastNotifiedBlockingGate = null
+    this.lastNotifiedElapsedSec = -1
+    this.emit(true)
+    return true
+  }
+
+  subscribe(listener: StateListener<TPhase, TAttempt>): () => void {
     this.listeners.add(listener)
     listener(this.getState())
     return () => {
@@ -192,39 +270,43 @@ export class WorkoutSessionController {
     }
   }
 
-  getState(): WorkoutViewState {
+  getState(): WorkoutViewState<TPhase, TAttempt> {
     const step = this.lastStep
     const targetMs = durationForMode(this.mode)
     const remainingMs =
       targetMs === null ? null : Math.max(0, targetMs - Math.round(this.elapsedActiveMs))
+    const counts = this.engine.getCounts()
+    const squatMeas = step && isSquatMeasurements(step.measurements) ? step.measurements : null
 
     return {
       sessionId: this.sessionId,
       attemptGeneration: this.attemptGeneration,
       frameEpoch: this.frameEpoch,
+      exerciseId: this.exerciseModule.id,
+      protocolVersion: this.exerciseModule.protocolVersion,
       source: this.source,
       lifecycle: this.lifecycle,
       mode: this.mode,
       manualPaused: this.manualPaused,
       visibilityPaused: this.visibilityPaused,
       cameraError: this.cameraError,
-      phase: step?.phase ?? this.fsm.getPhase(),
-      isCalibrated: this.fsm.getBaseline() !== null,
+      phase: step?.phase ?? this.engine.getPhase(),
+      isCalibrated: this.engine.isCalibrated(),
       calibrationProgress: step?.calibrationProgress ?? 0,
       readiness: step?.readiness ?? null,
-      validReps: this.fsm.getCounts().validReps,
-      invalidReps: this.fsm.getCounts().invalidReps,
-      unscoredCount: this.fsm.getCounts().unscoredCount,
+      validReps: counts.validReps,
+      invalidReps: counts.invalidReps,
+      unscoredCount: counts.unscoredCount,
       attempts: this.cachedAttempts,
       liveMetrics: this.cachedMetrics,
       elapsedActiveMs: Math.round(this.elapsedActiveMs),
       remainingMs,
       countdownSec: this.lastCountdownSec,
-      romProgress: step?.romProgress ?? 0,
-      kneeAngleDeg: step?.kneeAngleDeg ?? null,
-      descentRatio: step?.descentRatio ?? null,
-      activeLeg: step?.activeLeg ?? ActiveLeg.NONE,
-      viewpoint: step?.viewpoint ?? ViewpointKind.UNKNOWN,
+      romProgress: step?.cycleProgress ?? 0,
+      kneeAngleDeg: squatMeas?.kneeAngleDeg ?? null,
+      descentRatio: squatMeas?.descentRatio ?? null,
+      activeLeg: squatMeas?.activeLeg ?? ActiveLeg.NONE,
+      viewpoint: squatMeas?.viewpoint ?? ViewpointKind.UNKNOWN,
       trackingPausedReason: step?.trackingPausedReason ?? null,
       telemetry: this.telemetry,
     }
@@ -232,7 +314,7 @@ export class WorkoutSessionController {
 
   private emit(force: boolean, nowPerfMs = 0): void {
     const step = this.lastStep
-    const currentPhase = step?.phase ?? this.fsm.getPhase()
+    const currentPhase = step?.phase ?? this.engine.getPhase()
     const calibBucket = Math.floor((step?.calibrationProgress ?? 0) * 20)
     const blockingGate = step?.readiness.primaryBlockingGate ?? null
     const elapsedSec = Math.floor(this.elapsedActiveMs / 1000)
@@ -265,7 +347,7 @@ export class WorkoutSessionController {
     this.frameEpoch += 1
     this.sessionId = createSessionId(nowWallMs, this.attemptGeneration)
 
-    this.fsm.resetAll()
+    this.engine.resetAll()
     this.arbiter.reset()
     this.telemetry = EMPTY_TELEMETRY
     this.lastStep = null
@@ -298,7 +380,7 @@ export class WorkoutSessionController {
   }
 
   private syncAttemptsCache(): void {
-    this.cachedAttempts = this.fsm.getHistory().map((a) => ({ ...a }))
+    this.cachedAttempts = this.engine.getHistory().map((a) => ({ ...a }))
     this.cachedMetrics = computeSessionMetrics(this.cachedAttempts)
   }
 
@@ -310,6 +392,8 @@ export class WorkoutSessionController {
       id: 'active_draft',
       sessionId: this.sessionId,
       runGeneration: this.attemptGeneration,
+      exerciseId: this.exerciseModule.id,
+      protocolVersion: this.exerciseModule.protocolVersion,
       mode: this.mode,
       source: this.source,
       startedAtIso: new Date(this.startedWallMs ?? nowWallMs).toISOString(),
@@ -367,12 +451,12 @@ export class WorkoutSessionController {
    */
   recalibrate(nowPerfMs: number): void {
     if (this.source === null || this.finishing) return
-    if (!this.manualPaused && this.fsm.getBaseline() !== null) {
+    if (!this.manualPaused && this.engine.isCalibrated()) {
       this.advanceActiveClock(nowPerfMs)
     }
     this.lastTickPerfMs = null
     this.frameEpoch += 1
-    this.fsm.recalibrate()
+    this.engine.recalibrate()
     this.arbiter.reset()
     this.lastStep = null
     this.lifecycle = this.cameraError ? 'error' : this.manualPaused ? 'paused' : 'calibrating'
@@ -381,7 +465,7 @@ export class WorkoutSessionController {
 
   pauseSession(reason: 'manual' | 'visibility', nowWallMs: number, nowPerfMs: number): void {
     if (this.source === null || this.manualPaused || this.finishing) return
-    if (this.fsm.getBaseline() !== null) {
+    if (this.engine.isCalibrated()) {
       this.advanceActiveClock(nowPerfMs)
     }
     this.lastTickPerfMs = null
@@ -394,7 +478,7 @@ export class WorkoutSessionController {
       this.tabHiddenCount += 1
     }
     this.frameEpoch += 1
-    this.fsm.abortInFlightCycleOnPause()
+    this.engine.abortInFlightCycleOnPause()
     this.lastStep = null
     this.lifecycle = this.cameraError ? 'error' : 'paused'
     this.persistDraftCheckpoint(nowWallMs)
@@ -412,7 +496,7 @@ export class WorkoutSessionController {
     this.frameEpoch += 1
     if (this.cameraError) {
       this.lifecycle = 'error'
-    } else if (this.fsm.getBaseline() !== null) {
+    } else if (this.engine.isCalibrated()) {
       this.lifecycle = 'active'
       this.lastTickPerfMs = nowPerfMs
     } else {
@@ -425,7 +509,7 @@ export class WorkoutSessionController {
   handleCameraError(code: CameraErrorCode | null, nowWallMs: number, nowPerfMs: number): void {
     if (code === this.cameraError) return
     if (code !== null) {
-      if (!this.manualPaused && this.fsm.getBaseline() !== null) {
+      if (!this.manualPaused && this.engine.isCalibrated()) {
         this.advanceActiveClock(nowPerfMs)
       }
       this.lastTickPerfMs = null
@@ -434,7 +518,7 @@ export class WorkoutSessionController {
       }
       this.cameraError = code
       this.frameEpoch += 1
-      this.fsm.abortInFlightCycleOnPause()
+      this.engine.abortInFlightCycleOnPause()
       this.lastStep = null
       this.lifecycle = 'error'
       this.persistDraftCheckpoint(nowWallMs)
@@ -446,10 +530,10 @@ export class WorkoutSessionController {
       this.cameraError = null
       this.lifecycle = this.manualPaused
         ? 'paused'
-        : this.fsm.getBaseline() !== null
+        : this.engine.isCalibrated()
           ? 'active'
           : 'calibrating'
-      if (!this.manualPaused && this.fsm.getBaseline() !== null) {
+      if (!this.manualPaused && this.engine.isCalibrated()) {
         this.lastTickPerfMs = nowPerfMs
       }
     }
@@ -462,7 +546,7 @@ export class WorkoutSessionController {
     nowWallMs: number,
     nowPerfMs: number,
     telemetry?: RuntimeTelemetry,
-  ): ProcessFrameResult {
+  ): ProcessFrameResult<TMeasurement, TAttempt, TBaseline, TPhase> {
     // Reject any stale async inference callback from a prior epoch/attempt/pause.
     if (
       this.source === null ||
@@ -478,9 +562,9 @@ export class WorkoutSessionController {
       this.telemetry = { ...telemetry }
     }
 
-    const wasCalibrated = this.fsm.getBaseline() !== null
-    const step = this.fsm.update(frame)
-    const isNowCalibrated = step.baseline !== null
+    const wasCalibrated = this.engine.isCalibrated()
+    const step = this.engine.update(frame)
+    const isNowCalibrated = step.isCalibrated
     const newlyCalibrated = !wasCalibrated && isNowCalibrated
 
     if (newlyCalibrated) {
@@ -521,7 +605,7 @@ export class WorkoutSessionController {
       this.finishing ||
       this.autoFinished ||
       attemptGeneration !== this.attemptGeneration ||
-      this.fsm.getBaseline() === null
+      !this.engine.isCalibrated()
     ) {
       return { countdownSec: null, shouldAutoFinish: false }
     }
@@ -562,11 +646,11 @@ export class WorkoutSessionController {
     language: Language
     nowWallMs: number
     nowPerfMs: number
-  }): Promise<StoredWorkoutSession | null> {
+  }): Promise<StoredWorkoutSession<TAttempt> | null> {
     if (this.source === null || this.finishing) return null
     this.finishing = true
 
-    if (!this.manualPaused && this.cameraError === null && this.fsm.getBaseline() !== null) {
+    if (!this.manualPaused && this.cameraError === null && this.engine.isCalibrated()) {
       this.advanceActiveClock(options.nowPerfMs)
     }
     if (this.pauseStartedPerfMs !== null) {
@@ -580,7 +664,7 @@ export class WorkoutSessionController {
     const startedWall = this.startedWallMs ?? options.nowWallMs
     const durationMs = Math.round(this.elapsedActiveMs)
     const wallElapsedMs = Math.max(0, options.nowWallMs - startedWall)
-    const attempts = this.fsm.getHistory().map((a) => ({ ...a }))
+    const attempts = this.engine.getHistory().map((a) => ({ ...a }))
     const metrics = computeSessionMetrics(attempts)
     const streamDisconnected = this.cameraError === 'CAMERA_DISCONNECTED'
 
@@ -593,11 +677,11 @@ export class WorkoutSessionController {
       streamDisconnected,
     })
 
-    const session: StoredWorkoutSession = {
+    const session: StoredWorkoutSession<TAttempt> = {
       sessionId: currentSessionId,
       athleteName: options.athleteName.trim(),
-      exerciseId: 'squat',
-      protocolVersion: this.protocol.version,
+      exerciseId: this.exerciseModule.id,
+      protocolVersion: this.exerciseModule.protocolVersion,
       mode: this.mode,
       source: currentSource,
       startedAtIso: new Date(startedWall).toISOString(),
@@ -621,7 +705,7 @@ export class WorkoutSessionController {
     this.cameraError = null
     this.manualPaused = false
     this.visibilityPaused = false
-    this.fsm.resetAll()
+    this.engine.resetAll()
     this.arbiter.reset()
     this.lastStep = null
     this.cachedAttempts = []
@@ -656,7 +740,7 @@ export class WorkoutSessionController {
     this.lifecycle = 'idle'
     this.manualPaused = false
     this.visibilityPaused = false
-    this.fsm.resetAll()
+    this.engine.resetAll()
     this.arbiter.reset()
     this.lastStep = null
     this.cachedAttempts = []

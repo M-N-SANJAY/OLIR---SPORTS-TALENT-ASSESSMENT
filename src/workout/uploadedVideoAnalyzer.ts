@@ -9,6 +9,11 @@ import {
 import { evaluateCameraReadiness } from '../cv/cameraReadiness'
 import { SquatFeatureExtractor } from '../cv/featureExtractor'
 import type { MediaPipePoseProvider, PoseDetectionOutput } from '../cv/poseProvider'
+import type {
+  ExerciseAttemptBase,
+  ExerciseId,
+  ExerciseUploadedAnalysis,
+} from '../exercises/contract'
 import { DEFAULT_SQUAT_PROTOCOL } from '../exercises/squat/squatProtocol'
 import { SquatStateMachine } from '../exercises/squat/squatStateMachine'
 import {
@@ -1562,23 +1567,26 @@ export function analyzeUploadedPoseSequence(
   }
 }
 
-export function buildUploadedVideoSession(params: {
+export function buildUploadedVideoSession<
+  TAttempt extends ExerciseAttemptBase = RepAttemptRecord,
+>(params: {
   sessionId: string
   athleteName: string
   language: Language
   mode: WorkoutMode
+  exerciseId?: ExerciseId
   protocolVersion?: string
   startedAtIso?: string
   endedAtIso?: string
-  analysis: UploadedSequenceAnalysis
+  analysis: UploadedSequenceAnalysis | ExerciseUploadedAnalysis<TAttempt, unknown, unknown>
   telemetry: RuntimeTelemetry
-}): StoredWorkoutSession {
+}): StoredWorkoutSession<TAttempt> {
   const nowIso = new Date().toISOString()
   const { report, attempts } = params.analysis
   return {
     sessionId: params.sessionId,
     athleteName: params.athleteName.trim(),
-    exerciseId: 'squat',
+    exerciseId: params.exerciseId ?? 'squat',
     protocolVersion: params.protocolVersion ?? DEFAULT_SQUAT_PROTOCOL.version,
     mode: params.mode,
     source: 'local_video',
@@ -1589,12 +1597,15 @@ export function buildUploadedVideoSession(params: {
     verificationStatus: VerificationStatus.UNVERIFIED_UPLOAD,
     syncState: 'SAVED_LOCAL',
     dataProvenance: 'MEASURED',
-    attempts: attempts.map((a) => ({
-      ...a,
-      ...(a.evidence
-        ? { evidence: { ...a.evidence, attemptId: `${params.sessionId}-rep-${a.seq}` } }
-        : {}),
-    })),
+    attempts: attempts.map(
+      (a) =>
+        ({
+          ...a,
+          ...(a.evidence
+            ? { evidence: { ...a.evidence, attemptId: `${params.sessionId}-rep-${a.seq}` } }
+            : {}),
+        }) as TAttempt,
+    ),
     metrics: computeSessionMetrics(attempts),
     telemetry: {
       ...params.telemetry,

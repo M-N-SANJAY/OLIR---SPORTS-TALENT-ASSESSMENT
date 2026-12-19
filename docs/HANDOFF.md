@@ -1,7 +1,7 @@
 # ஒளிர் (OLIR) — Conversation & Phase Handoff Record
 
-**Last Updated:** 2026-12-19 (Next-Phase Architecture Audit & Phase 1 Baseline Checkpoint)  
-**Current Phase:** `Phase 1 Baseline Checkpoint Complete (Verified Squat Baseline e9c1b18 Preserved — Awaiting Phase 2 Shared Architecture Contract Approval)`  
+**Last Updated:** 2026-12-19 (Phase 2 Shared Exercise Architecture Contract & Thin Squat Adapter)  
+**Current Phase:** `Phase 2 Complete (Shared ExerciseModule Contract Verified — 82/82 Tests; Awaiting Phase 3 Android PWA Approval)`  
 **Canonical Workspace:** `C:\dev\olir`  
 **Workflow Mode:** One active developer, strictly sequential, zero parallel agents/subagents/swarms/worktrees.  
 **Official Brand & Typography:** **ஒளிர்** (Tamil) / **OLIR** (English/Latin) · **Anek Tamil Variable** (`@fontsource-variable/anek-tamil@5.3.1`) & **Anek Latin Variable** (`@fontsource-variable/anek-latin@5.3.1`), bundled locally via Vite for offline rendering.  
@@ -32,9 +32,16 @@
     - Synced verified automated test count (`7 test files, 76/76 passed`) and lint/build status (`oxlint` 40 files, 0 warnings/0 errors; `tsc -b && vite build` exit 0).
     - Recorded measured production bundle and asset-size baseline (Raw, Gzip, Brotli), identifying `51,647,769 B` (`51.65 MB`) of unused MediaPipe WASM files (`mask_tracker_wasm_*` and `vision_wasm_module_internal.*`) plus `5,031 B` unused `icons.svg` (`51,652,800 B` / `71.4%` of `dist/` total on disk) vs `20,708,354 B` (`20.71 MB` raw / `9.25 MB` Gzip / `7.67 MB` Brotli) actually loaded at runtime.
     - Recorded the approved 12-phase sequential next-phase plan (Shared Exercise Contract → Minimal Android PWA → Sit-ups → Vertical Jump → Short-Run Feasibility Gate → Bundle Optimisation → Full UI/UX → Sarvam Audio → Rehearsal) with strictly non-destructive Git rollback rules (no `git reset --hard` for routine rollbacks).
-- **Current blocker:** None for code. Awaiting explicit user approval before starting Phase 2 (Shared Architecture Contract).
+  - Milestone 11 (Phase 2 — Shared Exercise Architecture Contract & Thin Squat Adapter):
+    - Introduced pure domain contract `src/exercises/contract.ts` (`ExerciseModule`, `LiveExerciseEngine`, `ExerciseEngineStep`, `ExerciseAttemptBase`, `ExerciseUploadedAnalysis`, `isExerciseModule`) with zero presentation/UI/colour/SVG/i18n/squat coupling and covariant readonly generics.
+    - Added thin squat adapter `src/exercises/squat/squatExerciseModule.ts` (`squatExerciseModule`, `createSquatExerciseModule`, `SquatMeasurements`, `isSquatMeasurements`, `toSquatStepResult`) wrapping unmodified `SquatStateMachine`, `DEFAULT_SQUAT_PROTOCOL`, and `analyzeUploadedPoseSequence`.
+    - Added lazy dynamic registry `src/exercises/registry.ts` (`defaultExerciseRegistry`, `createExerciseRegistry`, `ExerciseNotAvailableError`) with zero static imports of concrete exercise modules, single-flight Promise caching, and retry-on-failure cleanup.
+    - Applied minimal backward-compatible widening to `sessionMetrics.ts`, `sessionStore.ts` (optional `exerciseId`/`protocolVersion` on drafts; legacy records default to `'squat'`), `uploadedVideoAnalyzer.ts` (`buildUploadedVideoSession`), `workoutSessionController.ts` (owns `ExerciseModule`/`LiveExerciseEngine` + idle-only `setExerciseModule`), `UploadedVideoStage.tsx`, and `App.tsx`. Kept `squatProtocol.ts`, `squatStateMachine.ts`, `featureExtractor.ts`, `cameraReadiness.ts`, `oneEuroFilter.ts`, `poseProvider.ts`, `types.ts`, `PoseStageCanvas.tsx`, `package.json`, and all 7 original test files (`76/76`) untouched.
+    - Intentionally deferred `MediaPipePoseProvider` singleton sharing and camera/uploaded-video ownership restructuring out of Phase 2 (separate audit/implementation scoped to Phase 3 Android PWA & Phase 9 bundle optimisation) so Phase 2 stays strictly minimal.
+    - Added `tests/exerciseContract.test.ts` (6 tests proving pure domain contract, exact Case A & Case B equivalence including native VFR / 30 / 15 FPS & live lockstep replay, lifecycle/recalibrate/pause-abort/reset equivalence, non-squat mock engine via `WorkoutSessionController`, legacy squat storage compatibility, and lazy dynamic registry behavior).
+- **Current blocker:** None for code. Awaiting explicit user approval before starting Phase 3 (Minimal Android PWA Foundation).
 - **Next highest-value task:**
-  1. Wait for explicit approval to start **Phase 2 (Shared Architecture Contract — Thin Squat Adapter)** without altering verified squat thresholds, judgement logic, or existing tests.
+  1. Wait for explicit approval to start **Phase 3 (Minimal Android PWA Foundation)** — pruning unused MediaPipe WASM binaries, installing `vite-plugin-pwa`, manifest/icons, two-tier caching, Wake Lock, Android camera track cleanup, Front/Rear toggle, and portrait stage layout.
   2. In parallel outside code changes (manual QA), run `npm run build && npm run preview` → open `http://localhost:4173` on this `i3-10110U` laptop (and physical Android Chrome via `adb reverse`), record real measured FPS / `meanInferenceMs` / `p95InferenceMs` / FAR / FRR from the telemetry drawer & exported JSON.
   3. Optionally run `$env:SARVAM_API_KEY="..."; npm run generate:audio` locally (never paste the key into Antigravity) to populate `public/audio/{en,ta}/*.mp3`.
 - **Deferred features (preserved in `docs/REQUIREMENTS_TRACEABILITY.md`):** Rule-based sports recommendations UI (stretch), Vertical Jump, Sit-ups, Short Run, Cloud Neon DB/sync, Leaderboards, Trainer review workflow, `vite-plugin-pwa` offline precache worker (optional next step once live squat validation is confirmed).
@@ -47,17 +54,23 @@
 
 ## 2. Automated Verification Log (Latest Run)
 
-- `npm run lint` (`oxlint`): **0 warnings and 0 errors** (40 files, 116 rules).
+- `npm run lint` (`oxlint`): **0 warnings and 0 errors** (44 files, 116 rules).
 - `npx tsc -b --noEmit` (via `npm run build`): **exit 0**.
-- `npm test` (`vitest run`): **7 test files, 76/76 passed** (verified suite breakdown):
+- `npm test` (`vitest run`): **8 test files, 82/82 passed** (all 76 original tests unmodified + 6 new Phase 2 contract tests):
   - `tests/uploadedVideoAnalysis.test.ts` (`19` tests)
   - `tests/phaseBJudgingAndEvidence.test.ts` (`15` tests)
   - `tests/squatStateMachine.test.ts` (`12` tests)
   - `tests/phaseCFinalValidation.test.ts` (`11` tests)
   - `tests/workoutLifecycleRegression.test.ts` (`9` tests)
   - `tests/readinessAndCoaching.test.ts` (`6` tests)
+  - `tests/exerciseContract.test.ts` (`6` tests — new in Phase 2)
   - `tests/analyticsAndI18n.test.ts` (`4` tests)
-- `npm run build` (`tsc -b && vite build`): **exit 0** (`vite v8.4.4`, 46 modules transformed; `660 ms` measured at audit baseline; 1 chunk-size notice: `index-BkbcauhP.js` is `571.73 kB` > `500 kB`). Prior Milestone 9 `dist/` secret scan (`SARVAM_API_KEY|VITE_SARVAM|api-subscription-key`) reported **CLEAN**; zero athlete media/MP4 files in repo.
+- `npm run build` (`tsc -b && vite build`): **exit 0** (`vite v8.4.4`, 48 modules transformed, `538 ms`; expected chunk-size notice: `index-CjL1Lbme.js` is `575.11 kB` > `500 kB`). Prior Milestone 9 `dist/` secret scan (`SARVAM_API_KEY|VITE_SARVAM|api-subscription-key`) reported **CLEAN**; zero athlete media/MP4 files in repo.
+
+#### Phase 2 Build Chunk Delta (vs Phase 1 Baseline at `e9c1b18`)
+- `index-CjL1Lbme.js` (initial JS): `575,112 B` (`575.11 kB`) raw | `166,267 B` Gzip-9 (Vite lvl-6: `167.97 kB`) | `140,187 B` Brotli-11 — **`+3,375 B` (`+0.59%`) raw**, **`+607 B` (`+0.37%`) Gzip-9**, **`+892 B` (`+0.64%`) Brotli-11** vs `index-BkbcauhP.js`.
+- `index-8sx29Qyg.css` (`23,192 B` raw) and all `5 × .woff2` fonts (`186,236 B` raw): **`0 B` delta (byte-identical)**.
+- Lazy chunks emitted: `0` (in Phase 2, `squatExerciseModule` remains synchronously available for `new WorkoutSessionController(store)` compatibility; `registry.ts` contains zero static module imports so future Sit-up / Vertical-Jump modules and Phase 9 async boot split cleanly).
 
 ### 2B. Verified Git Baseline & Remote Tag Status
 

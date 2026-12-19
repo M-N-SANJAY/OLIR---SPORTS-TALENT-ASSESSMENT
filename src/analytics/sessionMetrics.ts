@@ -1,3 +1,4 @@
+import type { ExerciseAttemptBase, ExerciseId } from '../exercises/contract'
 import {
   RepOutcome,
   type RepAttemptRecord,
@@ -60,10 +61,12 @@ export interface UploadedVideoAnalysisReport {
   fileName: string
 }
 
-export interface StoredWorkoutSession {
+export interface StoredWorkoutSession<
+  TAttempt extends ExerciseAttemptBase = RepAttemptRecord,
+> {
   sessionId: string
   athleteName: string
-  exerciseId: 'squat'
+  exerciseId: ExerciseId
   protocolVersion: string
   mode: WorkoutMode
   source: 'webcam' | 'local_video'
@@ -73,7 +76,7 @@ export interface StoredWorkoutSession {
   verificationStatus: VerificationStatus
   syncState: 'SAVED_LOCAL'
   dataProvenance: 'MEASURED'
-  attempts: RepAttemptRecord[]
+  attempts: TAttempt[]
   metrics: SessionSummaryMetrics
   telemetry: RuntimeTelemetry
   language: 'en' | 'ta'
@@ -84,14 +87,17 @@ export interface StoredWorkoutSession {
  * Computes workout metrics strictly excluding invalid and unscored attempts
  * from valid-rep duration averages, extrema, and consistency (REQ-026).
  */
-export function computeSessionMetrics(attempts: readonly RepAttemptRecord[]): SessionSummaryMetrics {
+export function computeSessionMetrics(
+  attempts: readonly Pick<ExerciseAttemptBase, 'outcome' | 'reasonCode' | 'durationMs'>[],
+): SessionSummaryMetrics {
   const valid = attempts.filter((r) => r.outcome === RepOutcome.ACCEPTED_REP)
   const invalid = attempts.filter((r) => r.outcome === RepOutcome.REJECTED_REP)
   const unscored = attempts.filter((r) => r.outcome === RepOutcome.UNSCORED_TRACKING_LOSS)
 
   const reasonBreakdown: Partial<Record<RepReasonCode, number>> = {}
   for (const r of attempts) {
-    reasonBreakdown[r.reasonCode] = (reasonBreakdown[r.reasonCode] ?? 0) + 1
+    const key = r.reasonCode as RepReasonCode
+    reasonBreakdown[key] = (reasonBreakdown[key] ?? 0) + 1
   }
 
   if (valid.length === 0) {

@@ -2,7 +2,10 @@ import { useCallback, useEffect, useState, type ChangeEvent } from 'react'
 import { formatClock, type StoredWorkoutSession } from './analytics/sessionMetrics'
 import { AudioEngine } from './coaching/audioEngine'
 import { CuePriority, EarconKind, type CoachingCueId } from './coaching/phraseCatalog'
-import { DEFAULT_SQUAT_PROTOCOL } from './exercises/squat/squatProtocol'
+import {
+  squatExerciseModule,
+  toSquatStepResult,
+} from './exercises/squat/squatExerciseModule'
 import {
   DistanceFeedback,
   ReadinessGateId,
@@ -78,7 +81,7 @@ function cueForRejection(reason: RepReasonCode): CoachingCueId {
 
 export default function App() {
   const [controller] = useState(
-    () => new WorkoutSessionController(defaultSessionStore, DEFAULT_SQUAT_PROTOCOL),
+    () => new WorkoutSessionController(defaultSessionStore, squatExerciseModule),
   )
   const [audioEngine] = useState(() => new AudioEngine(false))
 
@@ -137,7 +140,8 @@ export default function App() {
       const recovered = await recoverDraftToSession({
         athleteName: settings.athleteName,
         language: settings.language,
-        protocolVersion: DEFAULT_SQUAT_PROTOCOL.version,
+        exerciseId: squatExerciseModule.id,
+        protocolVersion: squatExerciseModule.protocolVersion,
         fallbackTelemetry: EMPTY_TELEMETRY,
       })
       if (!active || !recovered) return
@@ -288,7 +292,7 @@ export default function App() {
       const res = controller.processPoseFrame(frame, frameEpoch, nowWall, nowPerf, telemetry)
       if (!res.accepted || !res.step) return null
 
-      const step = res.step
+      const step = toSquatStepResult(res.step)
       const arbiter = controller.getArbiter()
 
       if (res.newlyCalibrated) {
@@ -415,7 +419,8 @@ export default function App() {
         athleteName,
         language: lang,
         mode: viewState.mode,
-        protocolVersion: DEFAULT_SQUAT_PROTOCOL.version,
+        exerciseId: squatExerciseModule.id,
+        protocolVersion: squatExerciseModule.protocolVersion,
         analysis: { report, attempts: [], baseline: null },
         telemetry: createEmptyTelemetry(),
       })

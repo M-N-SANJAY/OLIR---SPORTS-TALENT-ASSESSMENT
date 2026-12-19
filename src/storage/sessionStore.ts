@@ -3,6 +3,7 @@ import {
   computeSessionMetrics,
   type StoredWorkoutSession,
 } from '../analytics/sessionMetrics'
+import type { ExerciseAttemptBase, ExerciseId } from '../exercises/contract'
 import {
   EvidenceAvailability,
   VerificationStatus,
@@ -12,15 +13,19 @@ import {
 } from '../exercises/types'
 import type { Language } from '../i18n/types'
 
-export interface DraftWorkout {
+export interface DraftWorkout<
+  TAttempt extends ExerciseAttemptBase = RepAttemptRecord,
+> {
   id: 'active_draft'
   sessionId: string
   runGeneration: number
+  exerciseId?: ExerciseId
+  protocolVersion?: string
   mode: WorkoutMode
   source: 'webcam' | 'local_video'
   startedAtIso: string
   elapsedActiveMs: number
-  attempts: RepAttemptRecord[]
+  attempts: TAttempt[]
   updatedAtIso: string
 }
 
@@ -32,9 +37,13 @@ export interface AppSettings {
 }
 
 export interface WorkoutStorageAdapter {
-  saveSession(session: StoredWorkoutSession): Promise<void>
+  saveSession<TAttempt extends ExerciseAttemptBase = RepAttemptRecord>(
+    session: StoredWorkoutSession<TAttempt>,
+  ): Promise<void>
   listSessions(limit?: number): Promise<StoredWorkoutSession[]>
-  saveDraft(draft: DraftWorkout): Promise<void>
+  saveDraft<TAttempt extends ExerciseAttemptBase = RepAttemptRecord>(
+    draft: DraftWorkout<TAttempt>,
+  ): Promise<void>
   loadDraft(): Promise<DraftWorkout | null>
   clearDraft(): Promise<void>
   loadSettings(): Promise<AppSettings>
@@ -43,9 +52,13 @@ export interface WorkoutStorageAdapter {
 }
 
 export interface SessionStore {
-  saveSession(session: StoredWorkoutSession): Promise<void>
+  saveSession<TAttempt extends ExerciseAttemptBase = RepAttemptRecord>(
+    session: StoredWorkoutSession<TAttempt>,
+  ): Promise<void>
   listSessions(limit?: number): Promise<StoredWorkoutSession[]>
-  saveDraft(draft: DraftWorkout): Promise<void>
+  saveDraft<TAttempt extends ExerciseAttemptBase = RepAttemptRecord>(
+    draft: DraftWorkout<TAttempt>,
+  ): Promise<void>
   loadDraft(): Promise<DraftWorkout | null>
   clearDraft(invalidateBelowGeneration?: number): Promise<void>
   loadSettings(): Promise<AppSettings>
@@ -55,6 +68,7 @@ export interface SessionStore {
     athleteName: string
     language: Language
     protocolVersion: string
+    exerciseId?: ExerciseId
     fallbackTelemetry: RuntimeTelemetry
   }): Promise<StoredWorkoutSession | null>
 }
@@ -62,12 +76,12 @@ export interface SessionStore {
 interface OlirDbSchema extends DBSchema {
   sessions: {
     key: string
-    value: StoredWorkoutSession
+    value: StoredWorkoutSession<ExerciseAttemptBase>
     indexes: { 'by-endedAt': string }
   }
   drafts: {
     key: 'active_draft'
-    value: DraftWorkout
+    value: DraftWorkout<ExerciseAttemptBase>
   }
   settings: {
     key: 'user_settings'
@@ -75,37 +89,41 @@ interface OlirDbSchema extends DBSchema {
   }
 }
 
-function cloneAttempts(
-  attempts: readonly RepAttemptRecord[],
+function cloneAttempts<TAttempt extends ExerciseAttemptBase>(
+  attempts: readonly TAttempt[],
   normalizeStoredAvailability = false,
-): RepAttemptRecord[] {
-  return attempts.map((a) => ({
-    ...a,
-    ...(a.evidence
-      ? {
-          evidence: {
-            ...a.evidence,
-            availability: normalizeStoredAvailability
-              ? EvidenceAvailability.TIMESTAMPS_ONLY
-              : a.evidence.availability,
-            ...(a.evidence.maxDepthPose
-              ? { maxDepthPose: a.evidence.maxDepthPose.map((j) => ({ ...j })) }
-              : {}),
-            ...(a.evidence.faultPose
-              ? { faultPose: a.evidence.faultPose.map((j) => ({ ...j })) }
-              : {}),
-          },
-        }
-      : {}),
-  }))
+): TAttempt[] {
+  return attempts.map(
+    (a) =>
+      ({
+        ...a,
+        ...(a.evidence
+          ? {
+              evidence: {
+                ...a.evidence,
+                availability: normalizeStoredAvailability
+                  ? EvidenceAvailability.TIMESTAMPS_ONLY
+                  : a.evidence.availability,
+                ...(a.evidence.maxDepthPose
+                  ? { maxDepthPose: a.evidence.maxDepthPose.map((j) => ({ ...j })) }
+                  : {}),
+                ...(a.evidence.faultPose
+                  ? { faultPose: a.evidence.faultPose.map((j) => ({ ...j })) }
+                  : {}),
+              },
+            }
+          : {}),
+      }) as TAttempt,
+  )
 }
 
-function cloneSession(
-  session: StoredWorkoutSession,
+function cloneSession<TAttempt extends ExerciseAttemptBase>(
+  session: StoredWorkoutSession<TAttempt>,
   normalizeStoredAvailability = false,
-): StoredWorkoutSession {
+): StoredWorkoutSession<TAttempt> {
   return {
     ...session,
+    exerciseId: session.exerciseId ?? 'squat',
     attempts: cloneAttempts(session.attempts, normalizeStoredAvailability),
     metrics: {
       ...session.metrics,
@@ -116,10 +134,10 @@ function cloneSession(
   }
 }
 
-function cloneDraft(
-  draft: DraftWorkout,
+function cloneDraft<TAttempt extends ExerciseAttemptBase>(
+  draft: DraftWorkout<TAttempt>,
   normalizeStoredAvailability = false,
-): DraftWorkout {
+): DraftWorkout<TAttempt> {
   return {
     ...draft,
     attempts: cloneAttempts(draft.attempts, normalizeStoredAvailability),
@@ -158,7 +176,7 @@ export function createIndexedDbStorageAdapter(): WorkoutStorageAdapter {
     async listSessions(limit = 30) {
       const db = await getDb()
       const all = await db.getAllFromIndex('sessions', 'by-endedAt')
-      return all.reverse().slice(0, limit).map((s) => cloneSession(s))
+      return all.reverse().slice(0, limit).map((s) => cloneSession(s)) as unknown as StoredWorkoutSession[]
     },
     async saveDraft(draft) {
       const db = await getDb()
@@ -167,7 +185,7 @@ export function createIndexedDbStorageAdapter(): WorkoutStorageAdapter {
     async loadDraft() {
       const db = await getDb()
       const draft = await db.get('drafts', 'active_draft')
-      return draft ? cloneDraft(draft) : null
+      return draft ? (cloneDraft(draft) as unknown as DraftWorkout) : null
     },
     async clearDraft() {
       const db = await getDb()
@@ -200,8 +218,8 @@ export function createIndexedDbStorageAdapter(): WorkoutStorageAdapter {
  * for Vitest lifecycle and restart-integrity testing.
  */
 export function createMemoryStorageAdapter(): WorkoutStorageAdapter {
-  const sessions = new Map<string, StoredWorkoutSession>()
-  let activeDraft: DraftWorkout | null = null
+  const sessions = new Map<string, StoredWorkoutSession<ExerciseAttemptBase>>()
+  let activeDraft: DraftWorkout<ExerciseAttemptBase> | null = null
   let settings: AppSettings | null = null
 
   return {
@@ -212,13 +230,13 @@ export function createMemoryStorageAdapter(): WorkoutStorageAdapter {
       return Array.from(sessions.values())
         .sort((a, b) => b.endedAtIso.localeCompare(a.endedAtIso))
         .slice(0, limit)
-        .map((s) => cloneSession(s))
+        .map((s) => cloneSession(s)) as unknown as StoredWorkoutSession[]
     },
     async saveDraft(draft) {
       activeDraft = cloneDraft(draft)
     },
     async loadDraft() {
-      return activeDraft ? cloneDraft(activeDraft) : null
+      return activeDraft ? (cloneDraft(activeDraft) as unknown as DraftWorkout) : null
     },
     async clearDraft() {
       activeDraft = null
@@ -347,7 +365,7 @@ export function createSessionStore(adapter: WorkoutStorageAdapter): SessionStore
       }
     },
 
-    recoverDraftToSession({ athleteName, language, protocolVersion, fallbackTelemetry }) {
+    recoverDraftToSession({ athleteName, language, protocolVersion, exerciseId, fallbackTelemetry }) {
       if (recoveryInFlight) return recoveryInFlight
 
       const promise = (async (): Promise<StoredWorkoutSession | null> => {
@@ -368,8 +386,8 @@ export function createSessionStore(adapter: WorkoutStorageAdapter): SessionStore
           const recovered: StoredWorkoutSession = {
             sessionId: recoveredSessionId,
             athleteName: athleteName.trim(),
-            exerciseId: 'squat',
-            protocolVersion,
+            exerciseId: draft.exerciseId ?? exerciseId ?? 'squat',
+            protocolVersion: draft.protocolVersion ?? protocolVersion,
             mode: draft.mode,
             source: draft.source ?? 'webcam',
             startedAtIso: draft.startedAtIso,
@@ -408,7 +426,9 @@ export function createSessionStore(adapter: WorkoutStorageAdapter): SessionStore
 
 export const defaultSessionStore = createSessionStore(createIndexedDbStorageAdapter())
 
-export function saveSession(session: StoredWorkoutSession): Promise<void> {
+export function saveSession<TAttempt extends ExerciseAttemptBase = RepAttemptRecord>(
+  session: StoredWorkoutSession<TAttempt>,
+): Promise<void> {
   return defaultSessionStore.saveSession(session)
 }
 
@@ -416,7 +436,9 @@ export function listSessions(limit = 30): Promise<StoredWorkoutSession[]> {
   return defaultSessionStore.listSessions(limit)
 }
 
-export function saveDraft(draft: DraftWorkout): Promise<void> {
+export function saveDraft<TAttempt extends ExerciseAttemptBase = RepAttemptRecord>(
+  draft: DraftWorkout<TAttempt>,
+): Promise<void> {
   return defaultSessionStore.saveDraft(draft)
 }
 
@@ -444,6 +466,7 @@ export function recoverDraftToSession(options: {
   athleteName: string
   language: Language
   protocolVersion: string
+  exerciseId?: ExerciseId
   fallbackTelemetry: RuntimeTelemetry
 }): Promise<StoredWorkoutSession | null> {
   return defaultSessionStore.recoverDraftToSession(options)
