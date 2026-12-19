@@ -40,6 +40,7 @@ interface SessionResultsViewProps {
   onExportJson: (session: AnyStoredSession) => void
   onDeleteAll: () => void
   onNewWorkout: () => void
+  onOpenProfile?: () => void
 }
 
 export function SessionResultsView({
@@ -53,6 +54,7 @@ export function SessionResultsView({
   onExportJson,
   onDeleteAll,
   onNewWorkout,
+  onOpenProfile,
 }: SessionResultsViewProps) {
   const videoAnalysis = session?.videoAnalysis
   const isFailedUpload = Boolean(videoAnalysis && videoAnalysis.analysisStatus !== 'COMPLETED')
@@ -63,9 +65,16 @@ export function SessionResultsView({
     <div className="results-layout">
       <div className="panel-title-row" style={{ flexWrap: 'wrap' }}>
         <h1 style={{ margin: 0, fontSize: 26, fontWeight: 700 }}>{dict.resultsTitle}</h1>
-        <button type="button" className="btn-primary" onClick={onNewWorkout}>
-          {dict.btnNewWorkout}
-        </button>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          {onOpenProfile && (
+            <button type="button" className="btn-secondary" onClick={onOpenProfile}>
+              {dict.navProfile}
+            </button>
+          )}
+          <button type="button" className="btn-primary" onClick={onNewWorkout}>
+            {dict.btnNewWorkout}
+          </button>
+        </div>
       </div>
 
       {!session ? (

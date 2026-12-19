@@ -29,16 +29,24 @@ import {
 import { en } from './i18n/en'
 import { ta } from './i18n/ta'
 import type { Language, TranslationDictionary } from './i18n/types'
+import {
+  sanitizeAthleteProfileInput,
+  type AthleteProfile,
+  type AthleteProfileDraftInput,
+} from './profile/athleteProfile'
 import { initPwaServiceWorker, type PwaController } from './pwa/registerPwa'
 import { ScreenWakeLockManager } from './pwa/wakeLock'
 import {
   clearAllLocalData,
   defaultSessionStore,
   listSessions,
+  loadProfile,
   loadSettings,
   recoverDraftToSession,
+  saveProfile,
   saveSettings,
 } from './storage/sessionStore'
+import { AthleteProfileView } from './ui/AthleteProfileView'
 import { PoseStageCanvas, type StageOverlayStep } from './ui/PoseStageCanvas'
 import { ReadinessChecklist } from './ui/ReadinessChecklist'
 import { SessionResultsView } from './ui/SessionResultsView'
@@ -139,7 +147,10 @@ export default function App() {
   const [lang, setLang] = useState<Language>('en')
   const [muted, setMuted] = useState(false)
   const [athleteName, setAthleteName] = useState('')
-  const [activeTab, setActiveTab] = useState<'workout' | 'results'>('workout')
+  const [profile, setProfile] = useState<AthleteProfile | null>(null)
+  const [profileLoading, setProfileLoading] = useState(true)
+  const [profileSaveError, setProfileSaveError] = useState<string | null>(null)
+  const [activeTab, setActiveTab] = useState<'workout' | 'results' | 'profile'>('workout')
   const [cameraFacing, setCameraFacing] = useState<CameraFacingMode>('user')
   const [backgroundReleaseToken, setBackgroundReleaseToken] = useState(0)
   const [reacquireToken, setReacquireToken] = useState(0)
@@ -179,6 +190,14 @@ export default function App() {
     document.title = `${dict.brandName} — ${dict.brandSubtitle}`
   }, [lang, dict.brandName, dict.brandSubtitle])
 
+  // Apply the dedicated light-surface canvas only while viewing Athlete Profile.
+  useEffect(() => {
+    document.body.classList.toggle('olir-light-profile-bg', activeTab === 'profile')
+    return () => {
+      document.body.classList.remove('olir-light-profile-bg')
+    }
+  }, [activeTab])
+
   useEffect(() => {
     audioEngine.setMuted(muted)
   }, [audioEngine, muted])
@@ -207,31 +226,41 @@ export default function App() {
     }
   }, [wakeLock])
 
-  // Load persisted settings, session history, and any interrupted draft (idempotent).
+  // Load persisted settings, athlete profile, session history, and any interrupted draft (idempotent).
   useEffect(() => {
     let active = true
     void (async () => {
-      const [settings, savedSessions] = await Promise.all([loadSettings(), listSessions()])
-      if (!active) return
-      setLang(settings.language)
-      setMuted(settings.muted)
-      setAthleteName(settings.athleteName)
-      setSessions(savedSessions)
-      if (savedSessions.length > 0) setSelectedSession(savedSessions[0])
+      try {
+        const [settings, savedSessions, loadedProfile] = await Promise.all([
+          loadSettings(),
+          listSessions(),
+          loadProfile(),
+        ])
+        if (!active) return
+        setLang(settings.language)
+        setMuted(settings.muted)
+        setProfile(loadedProfile)
+        setAthleteName(loadedProfile?.displayName ?? settings.athleteName)
+        setSessions(savedSessions)
+        if (savedSessions.length > 0) setSelectedSession(savedSessions[0])
+        setProfileLoading(false)
 
-      const recovered = await recoverDraftToSession({
-        athleteName: settings.athleteName,
-        language: settings.language,
-        exerciseId: squatExerciseModule.id,
-        protocolVersion: squatExerciseModule.protocolVersion,
-        fallbackTelemetry: EMPTY_TELEMETRY,
-      })
-      if (!active || !recovered) return
-      const refreshed = await listSessions()
-      if (!active) return
-      setSessions(refreshed)
-      setSelectedSession(recovered)
-      setToast(settings.language === 'ta' ? ta.draftRecoveredNotice : en.draftRecoveredNotice)
+        const recovered = await recoverDraftToSession({
+          athleteName: loadedProfile?.displayName ?? settings.athleteName,
+          language: settings.language,
+          exerciseId: squatExerciseModule.id,
+          protocolVersion: squatExerciseModule.protocolVersion,
+          fallbackTelemetry: EMPTY_TELEMETRY,
+        })
+        if (!active || !recovered) return
+        const refreshed = await listSessions()
+        if (!active) return
+        setSessions(refreshed)
+        setSelectedSession(recovered)
+        setToast(settings.language === 'ta' ? ta.draftRecoveredNotice : en.draftRecoveredNotice)
+      } finally {
+        if (active) setProfileLoading(false)
+      }
     })()
 
     return () => {
@@ -258,17 +287,49 @@ export default function App() {
     persistSettings(lang, next, athleteName)
   }
 
-  const handleChangeAthleteName = (name: string) => {
-    setAthleteName(name)
-    persistSettings(lang, muted, name)
-  }
-
   const showToast = useCallback((msg: string) => {
     setToast(msg)
     window.setTimeout(() => {
       setToast((prev) => (prev === msg ? null : prev))
     }, 4000)
   }, [])
+
+  const handleChangeAthleteName = (name: string) => {
+    setAthleteName(name)
+    persistSettings(lang, muted, name)
+    const trimmed = name.trim()
+    if (profile !== null && trimmed.length > 0) {
+      const nextProfile: AthleteProfile = {
+        ...profile,
+        displayName: trimmed,
+        updatedAtIso: new Date().toISOString(),
+      }
+      setProfile(nextProfile)
+      void saveProfile(nextProfile)
+    }
+  }
+
+  const handleSaveProfile = useCallback(
+    async (input: AthleteProfileDraftInput): Promise<boolean> => {
+      const sanitized = sanitizeAthleteProfileInput(input, profile)
+      if (!sanitized.ok) {
+        setProfileSaveError(dict.profile.nameRequiredError)
+        return false
+      }
+      try {
+        await saveProfile(sanitized.profile)
+        setProfile(sanitized.profile)
+        setAthleteName(sanitized.profile.displayName)
+        setProfileSaveError(null)
+        showToast(dict.profile.savedToast)
+        return true
+      } catch {
+        setProfileSaveError(dict.profile.saveFailedError)
+        return false
+      }
+    },
+    [dict.profile.nameRequiredError, dict.profile.saveFailedError, dict.profile.savedToast, profile, showToast],
+  )
 
   const finishAndSave = useCallback(async () => {
     void wakeLock.release()
@@ -829,6 +890,8 @@ export default function App() {
     setSelectedSession(null)
     setEphemeralVideo(null)
     setAthleteName('')
+    setProfile(null)
+    setProfileSaveError(null)
     showToast(dict.deletedToast)
   }
 
@@ -885,7 +948,7 @@ export default function App() {
           : ''
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${activeTab === 'profile' ? 'is-profile-view' : ''}`}>
       <header className="topbar">
         <div className="brand-group">
           <div className="brand-mark" aria-hidden="true">
@@ -932,6 +995,15 @@ export default function App() {
             onClick={() => setActiveTab('results')}
           >
             {dict.navResults}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'profile'}
+            className={`tab-btn ${activeTab === 'profile' ? 'active' : ''}`}
+            onClick={() => setActiveTab('profile')}
+          >
+            {dict.navProfile}
           </button>
         </div>
 
@@ -1038,7 +1110,7 @@ export default function App() {
         </div>
       )}
 
-      {activeTab === 'results' ? (
+      {activeTab === 'results' && (
         <SessionResultsView
           session={selectedSession}
           history={sessions}
@@ -1060,9 +1132,43 @@ export default function App() {
             setEphemeralVideo(null)
             setActiveTab('workout')
           }}
+          onOpenProfile={() => setActiveTab('profile')}
         />
-      ) : (
-        <main className="workout-grid">
+      )}
+
+      {activeTab === 'profile' && (
+        <AthleteProfileView
+          profile={profile}
+          profileLoading={profileLoading}
+          profileSaveError={profileSaveError}
+          sessions={sessions}
+          selectedSessionId={selectedSession?.sessionId ?? null}
+          hasEphemeralVideoForSelected={Boolean(
+            selectedSession && ephemeralVideo?.sessionId === selectedSession.sessionId,
+          )}
+          isWorkoutActive={source !== null || pendingVideoFile !== null}
+          lang={lang}
+          dict={dict}
+          onSaveProfile={handleSaveProfile}
+          onSelectSession={(nextSession) => {
+            setSelectedSession(nextSession)
+            setEphemeralVideo((prev) => (prev && prev.sessionId === nextSession.sessionId ? prev : null))
+          }}
+          onOpenVideoEvidence={(nextSession) => {
+            setSelectedSession(nextSession)
+            setActiveTab('results')
+          }}
+          onExportJson={handleExportJson}
+          onDeleteAll={() => void handleDeleteAll()}
+          onGoToWorkout={() => setActiveTab('workout')}
+        />
+      )}
+
+      {(activeTab === 'workout' || source !== null || pendingVideoFile !== null) && (
+        <main
+          className="workout-grid"
+          style={activeTab === 'workout' ? undefined : { display: 'none' }}
+        >
           <section className="stage-card" aria-label={dict.heroTitle}>
             <div
               className={`stage-viewport ${

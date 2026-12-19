@@ -1,7 +1,7 @@
 # ஒளிர் (OLIR) — Conversation & Phase Handoff Record
 
-**Last Updated:** 2026-12-20 (Phase 6A — Safe Retirement of Vertical Jump)  
-**Current Phase:** `Phase 6A Complete (Vertical Jump Safely Retired; Squat & Sit-up Active — 10 Test Suites, 114/114 Tests; Push-up Reserved Last)`  
+**Last Updated:** 2026-12-20 (Phase 8 — Dedicated Athlete Profile, Assessment Results & Performance Analytics)  
+**Current Phase:** `Phase 8 Complete (Athlete Profile, PRs, Analytics & IDB v2 — 11 Test Suites, 127/127 Tests; Push-up Reserved Last)`  
 **Canonical Workspace:** `C:\dev\olir`  
 **Workflow Mode:** One active developer, strictly sequential, zero parallel agents/subagents/swarms/worktrees.  
 **Official Brand & Typography:** **ஒளிர்** (Tamil) / **OLIR** (English/Latin) · **Anek Tamil Variable** (`@fontsource-variable/anek-tamil@5.3.1`) & **Anek Latin Variable** (`@fontsource-variable/anek-latin@5.3.1`), bundled locally via Vite for offline rendering.  
@@ -71,10 +71,17 @@
     - **Phase 6A removal (without reverting `380d2f9` / `d9e316e` wholesale):** Removed `'vertical_jump'` from `EXERCISE_IDS` (`contract.ts`), `defaultExerciseRegistry` (`registry.ts`), `VideoFailureReason` (`INSUFFICIENT_HEADROOM`, `BOTH_FEET_NOT_VISIBLE`), EN/TA dictionaries & types (preserving 100% parity and exact **OLIR** / **ஒளிர்**), `.vjump-countdown-*` CSS, and Vertical Jump branches from `App.tsx`, `PoseStageCanvas.tsx`, `ReadinessChecklist.tsx`, `SetupGuideSvg.tsx`, `RepEvidencePreview.tsx`, `RepTimelineSvg.tsx`, and `SessionResultsView.tsx`. Deleted all 11 Vertical-Jump-only files (`src/exercises/verticalJump/*`, `tests/verticalJumpEngine.test.ts`, `tests/synthetic/verticalJumpGenerator.ts`).
     - **Generic architecture preserved:** Kept `ExerciseModule`, lazy `createExerciseRegistry` / `defaultExerciseRegistry`, dynamic exercise loading with `loadingTargetId: ExerciseId | null`, `getExerciseLabel`, registry-driven exercise selector (exposing strictly **Squat** and **Sit-up**), and `supportedModes` gating ready for a future third tracker (**Push-up**, planned last — not implemented now). Protected Squat, Sit-up, MediaPipe, uploaded-video analyzer, `WorkoutSessionController`, camera/PWA, IndexedDB, and local Anek fonts remain intact.
     - Updated `tests/exerciseContract.test.ts` test #6 to assert `['squat:true', 'situp:true', 'short_run:false']`, strictly `['squat', 'situp']` available, and zero `verticalJump` / `vertical_jump` references in `registry.ts`.
-- **Current blocker:** None. Clean two-exercise product foundation (**Squat** and **Sit-up**) is ready for the next approved phase.
+  - Milestone 16 (Phase 8 — Dedicated Athlete Profile, Assessment Results & Performance Analytics; Phase 7 deliberately skipped by user decision):
+    - Added pure profile domain `src/profile/athleteProfile.ts` (required `displayName`; optional `avatarAccent`, `ageRange`, `genderOption` incl. `self_described` & `prefer_not_to_say`, `location`, `sportInterests` capped at 10×32, `athleticGoals`; grapheme-safe Tamil/Latin initials via `Intl.Segmenter`). Never named "Portfolio" (`en`: `"Athlete Profile"`, `ta`: `"வீரர் சுயவிவரம்"`).
+    - Upgraded IndexedDB schema in `src/storage/sessionStore.ts` (`OLIR_DB_VERSION = 2`, exported `upgradeOlirDatabase`) adding `profile` object store (`keyPath: 'id'`), preserving `sessions`/`drafts`/`settings`, hydrating legacy `settings.athleteName`, syncing `displayName`↔`settings.athleteName`, clearing `profile` in `clearAllLocalData`, and removing the default 30-session cap in `listSessions()`.
+    - Added pure deterministic analytics engine `src/analytics/athleteProfileAnalytics.ts`: strict separation of `REJECTED_REP` form faults vs `UNSCORED_TRACKING_LOSS` pauses, reliable valid-only durations (excluding missing/zero durations), `(exerciseId, mode)`-bucketed Personal Records (`unlimited`, `timed_30`, `timed_60` never mixed; deterministic tie-breaking + `tiedCount`; excludes `EARLY_STOP_TIMED`, `RECOVERED_INTERRUPTED`, `FAILED_ANALYSIS`; `>= 3` valid reps for secondary PRs), rep-by-rep Monkeytype-inspired timeline graph model (`elapsed_time` vs `sequence` fallback), and comparable session trend series with `vsPrevious`/`vsPersonalBest` deltas.
+    - Built dedicated light-theme, square-corner (`border-radius: 0`) `src/ui/AthleteProfileView.tsx` + scoped `.ap-*` / `.is-profile-view` styles in `src/index.css` (existing dark workout/results screens preserved untouched until Phase 9). Wired top-level `Athlete Profile` tab in `src/App.tsx` (keeping active webcam/upload `<main className="workout-grid">` mounted via `display: 'none'` so profile browsing/editing never interrupts workouts) and optional `onOpenProfile` quick link in `src/ui/SessionResultsView.tsx`. Added 100%-parity EN/TA dictionary entries (incl. `saveFailedError`).
+    - Added `tests/athleteProfileAndAnalytics.test.ts` (13 tests covering profile validation, Tamil/Latin initials, IDB `v0→v2` / `v1→v2` migration, legacy hydration, uncapped `listSessions`, honest analytics, PR bucketing/ties/exclusions, timeline & trend edge cases, and mid-workout coexistence with `WorkoutSessionController`).
+- **Current blocker:** None. Clean **Squat** + **Sit-up** assessment platform with dedicated **Athlete Profile** is ready for physical laptop/mobile QA and Phase 9 / Push-up.
 - **Next highest-value task:**
-  1. Proceed with the next approved product phase (e.g., Phase 7 / remaining product phases, keeping Push-up as the final exercise phase).
-  2. Optionally run `$env:SARVAM_API_KEY="..."; npm run generate:audio` locally (never paste the key into Antigravity).
+  1. Perform physical visual/interaction QA of the **Athlete Profile** page on Windows laptop Chrome (`1280×720` / `1366×768`) and Samsung Galaxy M15 (`360–412 px`), both EN and TA, including reload persistence and mid-workout tab switching.
+  2. Proceed to Phase 9 (app-wide UI polish) and final exercise phase (**Push-up**).
+  3. Optionally run `$env:SARVAM_API_KEY="..."; npm run generate:audio` locally (never paste the key into Antigravity).
 - **Deferred / Retired features (preserved in `docs/REQUIREMENTS_TRACEABILITY.md`):** Vertical Jump (`REQ-015` — retired in Phase 6A after repeated real-video failures), Short Run (`REQ-017`), Push-up (planned final third tracker), Rule-based sports recommendations UI (`REQ-029`), Cloud Neon DB/sync, Leaderboards, Trainer review workflow, Sarvam audio generation.
 - **Known limitations:**
   - **Vertical Jump retired (Phase 6A):** Removed from active release after repeated failures on three real uploaded videos despite Phase 5.1 fixes. Historical commits remain in Git (`380d2f9`, `d9e316e`).
@@ -87,25 +94,27 @@
 
 ## 2. Automated Verification Log (Latest Run)
 
-- `npm run lint` (`oxlint`): **0 warnings and 0 errors** (59 files, 116 rules).
+- `npm run lint` (`oxlint`): **0 warnings and 0 errors** (63 files, 116 rules).
 - `npx tsc -b --noEmit` (via `npm run build`): **exit 0**.
-- `npm test` (`vitest run`): **10 test files, 114/114 passed** (Squat suites `57/57`, Sit-up suite `18/18`, Contract/Lifecycle/PWA/Readiness/i18n `39/39`):
+- `npm test` (`vitest run`): **11 test files, 127/127 passed** (Squat suites `57/57`, Sit-up suite `18/18`, Athlete Profile & Analytics `13/13`, Contract/Lifecycle/PWA/Readiness/i18n `39/39`):
   - `tests/uploadedVideoAnalysis.test.ts` (`19` tests — untouched)
   - `tests/situpEngine.test.ts` (`18` tests — untouched)
   - `tests/phaseBJudgingAndEvidence.test.ts` (`15` tests — untouched)
   - `tests/phase3AndroidPwa.test.ts` (`14` tests — untouched)
+  - `tests/athleteProfileAndAnalytics.test.ts` (`13` tests — new)
   - `tests/squatStateMachine.test.ts` (`12` tests — untouched)
   - `tests/phaseCFinalValidation.test.ts` (`11` tests — untouched)
   - `tests/workoutLifecycleRegression.test.ts` (`9` tests — untouched)
   - `tests/readinessAndCoaching.test.ts` (`6` tests — untouched)
-  - `tests/exerciseContract.test.ts` (`6` tests — test #6 updated for `['squat', 'situp']` available)
-  - `tests/analyticsAndI18n.test.ts` (`4` tests — untouched)
-- `npm run build` (`tsc -b && vite build`): **exit 0** (`vite v8.4.4`, 63 modules transformed, `629ms`, `PWA v2.0.0`, `mode generateSW`, `precache 18 entries (922.07 KiB)`, `dist/manifest.webmanifest`, `dist/sw.js`, `dist/workbox-835c8c05.js`).
-  - `dist/assets/index-BhAJtazo.js`: **`621,905 B` (`621.90 kB`) raw | `179.01 kB` gzip**.
-  - `dist/assets/situpExerciseModule-BtjNiajF.js`: **`57,715 B` (`57.71 kB`) raw | `13.44 kB` gzip**.
-  - `dist/assets/index-BtOjMxpk.css`: **`24,873 B` (`24.87 kB`) raw | `7.82 kB` gzip**.
+  - `tests/exerciseContract.test.ts` (`6` tests — untouched from Phase 6A)
+  - `tests/analyticsAndI18n.test.ts` (`4` tests — untouched, 100% EN/TA parity verified)
+- `npm run build` (`tsc -b && vite build`): **exit 0** (`vite v8.4.4`, 66 modules transformed, `605ms`, `PWA v2.0.0`, `mode generateSW`, `precache 18 entries (999.14 KiB)`, `dist/manifest.webmanifest`, `dist/sw.js`, `dist/workbox-835c8c05.js`).
+  - `dist/assets/index-Ck29iNKM.js`: **`688.39 kB` raw | `195.31 kB` gzip**.
+  - `dist/assets/situpExerciseModule-UJFJiaPe.js`: **`57.71 kB` raw | `13.44 kB` gzip**.
+  - `dist/assets/index-Ck-vMW2u.css`: **`37.30 kB` raw | `10.00 kB` gzip**.
   - **Zero** `verticalJumpExerciseModule-*.js` chunk emitted.
 - `squat-stable-e9c1b18` tag verified unchanged at `e9c1b18e74ee7815c6bfc308e67556b062886178`.
+- **Phase 8 visual/device note:** Physical laptop Chrome & Samsung Galaxy M15 visual/touch QA of the Athlete Profile page has **NOT** yet been performed.
 
 #### Phase 5 Build & Asset Delta (vs Phase 4 at `d1466c0`)
 - **Total `dist/` on disk:** `20,885,840 B` -> **`20,984,952 B` (`20.98 MB`) raw | `9,355,239 B` Gzip-9 | `7,761,341 B` Brotli-11** (**`+99,112 B` / `+0.47%`**).

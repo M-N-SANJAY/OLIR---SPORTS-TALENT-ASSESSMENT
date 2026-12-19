@@ -10,6 +10,13 @@ import type {
   SitupRomTier,
 } from '../exercises/situp/situpTypes'
 import type {
+  AgeRangeOption,
+  AvatarAccent,
+  GenderOption,
+  SportInterestPreset,
+} from '../profile/athleteProfile'
+import type { SessionCompletionStatus } from '../analytics/athleteProfileAnalytics'
+import type {
   DepthQuality,
   EvidenceSelectionReason,
   ReadinessGateId,
@@ -30,6 +37,7 @@ export interface TranslationDictionary {
   audioMuted: string
   navWorkout: string
   navResults: string
+  navProfile: string
   exerciseLabel: string
   exerciseSquat: string
   exerciseSitup: string
@@ -252,5 +260,116 @@ export interface TranslationDictionary {
     half: string
     quarter: string
     none: string
+  }
+  profile: {
+    pageTitle: string
+    pageSubtitle: string
+    localOnlyBadge: string
+    workoutRunningBanner: string
+    returnToWorkoutBtn: string
+    startAssessmentBtn: string
+    loadingText: string
+    setupTitle: string
+    setupLead: string
+    editProfileBtn: string
+    cancelEditBtn: string
+    saveProfileBtn: string
+    savingProfileBtn: string
+    savedToast: string
+    nameRequiredError: string
+    saveFailedError: string
+    profileUpdatedLabel: string
+    displayNameLabel: string
+    displayNamePlaceholder: string
+    avatarAccentLabel: string
+    avatarAccents: Record<AvatarAccent, string>
+    ageRangeLabel: string
+    ageRangeHint: string
+    ageRangeOptions: Record<AgeRangeOption, string>
+    genderLabel: string
+    genderHint: string
+    genderOptions: Record<GenderOption, string>
+    genderSelfDescLabel: string
+    genderSelfDescPlaceholder: string
+    locationLabel: string
+    locationPlaceholder: string
+    sportInterestsLabel: string
+    sportInterestsHint: string
+    sportPresets: Record<SportInterestPreset, string>
+    customSportPlaceholder: string
+    addSportBtn: string
+    removeSportAria: string
+    athleticGoalsLabel: string
+    athleticGoalsPlaceholder: string
+    optionalTag: string
+    requiredTag: string
+    overviewTitle: string
+    completedSessionsLabel: string
+    interruptedSessionsLabel: string
+    totalValidRepsLabel: string
+    totalRejectedLabel: string
+    totalUnscoredLabel: string
+    failedUploadsLabel: string
+    metricsSeparationNote: string
+    personalRecordsTitle: string
+    personalRecordsSub: string
+    prNonEquivalenceNote: string
+    prEmptyNote: string
+    prBestValidRepsLabel: string
+    prTiedLabel: string
+    prBestConsistencyLabel: string
+    prFastestAvgPaceLabel: string
+    prMinThreeRepsNote: string
+    historyTrendTitle: string
+    historyTrendSub: string
+    trendEmptyNote: string
+    trendSingleSessionNote: string
+    trendChartAria: string
+    trendYAxisLabel: string
+    vsPreviousLabel: string
+    vsBestLabel: string
+    atPersonalBestLabel: string
+    noPreviousComparableNote: string
+    deltaValidRepsLabel: string
+    deltaAvgPaceLabel: string
+    deltaConsistencyLabel: string
+    sessionDetailTitle: string
+    noSessionSelectedNote: string
+    repTimelineTitle: string
+    repTimelineAxisTime: string
+    repTimelineAxisSequence: string
+    repTimelineMissingTsNote: string
+    repTimelineMissingDurNote: string
+    repTimelineEmptyNote: string
+    repTimelineChartAria: string
+    repRunningAvgLabel: string
+    repCumulativeValidLabel: string
+    repDurationUnavailableLabel: string
+    formFaultBreakdownTitle: string
+    trackingPauseBreakdownTitle: string
+    noFaultsRecorded: string
+    noTrackingPausesRecorded: string
+    squatBelowParallelLabel: string
+    squatParallelLabel: string
+    squatClearPassLabel: string
+    squatBorderlineLabel: string
+    squatMeanKneeLabel: string
+    squatDeepestKneeLabel: string
+    situpFullCountLabel: string
+    situpStandardCountLabel: string
+    situpMeanRiseLabel: string
+    situpBestRiseLabel: string
+    situpMeanHipLabel: string
+    openVideoEvidenceBtn: string
+    historySectionTitle: string
+    historyFilterAll: string
+    historyFilterModeAll: string
+    historyFilterEmpty: string
+    historyInspectBtn: string
+    sourceWebcamLabel: string
+    sourceUploadLabel: string
+    completionStatuses: Record<SessionCompletionStatus, string>
+    privacyFooterNote: string
+    deleteAllHint: string
   }
 }
