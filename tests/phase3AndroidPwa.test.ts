@@ -352,6 +352,64 @@ describe('Phase 3 — Cache configuration, SW safety & MediaPipe pruning', () =>
     ).toEqual({ cached: [], skipped: true })
     expect(fetchSpy).not.toHaveBeenCalled()
   })
+
+  it('activates sw-lifecycle.js reload only when upgrading a prior precached shell', async () => {
+    const lifecyclePath = path.join(ROOT_DIR, 'public/sw-lifecycle.js')
+    expect(existsSync(lifecyclePath)).toBe(true)
+    const source = readFileSync(lifecyclePath, 'utf8')
+
+    async function runActivate(urls: string[]) {
+      let activateHandler: ((event: { waitUntil: (p: Promise<unknown>) => void }) => void) | null =
+        null
+      let pending: Promise<unknown> | null = null
+      const claim = vi.fn(async () => {})
+      const navigate = vi.fn(async () => {})
+      const client = { url: 'http://localhost:4173/', navigate }
+      const matchAll = vi.fn(async () => [client])
+
+      const fakeSelf = {
+        addEventListener(type: string, handler: typeof activateHandler) {
+          if (type === 'activate') activateHandler = handler
+        },
+        caches: {
+          keys: async () => ['workbox-precache-v2-http://localhost:4173/'],
+          open: async () => ({
+            keys: async () => urls.map((url) => ({ url })),
+          }),
+        },
+        clients: {
+          claim,
+          matchAll,
+        },
+      }
+
+      const fn = new Function('self', source) as (s: typeof fakeSelf) => void
+      fn(fakeSelf)
+      expect(activateHandler).not.toBeNull()
+      activateHandler!({
+        waitUntil(p) {
+          pending = p
+        },
+      })
+      await pending
+      return { claim, navigate }
+    }
+
+    const fresh = await runActivate([
+      'http://localhost:4173/index.html?__WB_REVISION__=rev1',
+      'http://localhost:4173/assets/index-NewHash1.js',
+    ])
+    expect(fresh.claim).not.toHaveBeenCalled()
+    expect(fresh.navigate).not.toHaveBeenCalled()
+
+    const upgrade = await runActivate([
+      'http://localhost:4173/index.html?__WB_REVISION__=revOld',
+      'http://localhost:4173/index.html?__WB_REVISION__=revNew',
+      'http://localhost:4173/assets/index-NewHash1.js',
+    ])
+    expect(upgrade.claim).toHaveBeenCalledTimes(1)
+    expect(upgrade.navigate).toHaveBeenCalledWith('http://localhost:4173/')
+  })
 })
 
 describe('Phase 3 — Screen Wake Lock lifecycle', () => {

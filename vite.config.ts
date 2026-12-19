@@ -13,6 +13,17 @@ import {
 
 // https://vite.dev/config/
 export default defineConfig({
+  server: {
+    port: 5173,
+    strictPort: true,
+  },
+  preview: {
+    port: 4173,
+    strictPort: true,
+    headers: {
+      'Cache-Control': 'no-cache',
+    },
+  },
   devtools: {
     // Remove this `apply` property to enable devtools for build as well
     apply: 'serve',
@@ -20,7 +31,7 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      registerType: 'prompt',
+      registerType: 'autoUpdate',
       injectRegister: false,
       manifestFilename: 'manifest.webmanifest',
       includeManifestIcons: false,
@@ -31,10 +42,11 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: [...PRECACHE_GLOB_PATTERNS],
-        globIgnores: [...PRECACHE_GLOB_IGNORES],
+        globIgnores: [...PRECACHE_GLOB_IGNORES, 'sw-lifecycle.js'],
+        importScripts: ['sw-lifecycle.js'],
         cleanupOutdatedCaches: true,
         clientsClaim: true,
-        skipWaiting: false,
+        skipWaiting: true,
         navigateFallback: 'index.html',
         navigateFallbackDenylist: [...NAVIGATE_FALLBACK_DENYLIST],
         dontCacheBustURLsMatching: VITE_HASHED_ASSET_PATTERN,
