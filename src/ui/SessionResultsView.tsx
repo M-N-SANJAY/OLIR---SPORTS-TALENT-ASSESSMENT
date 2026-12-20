@@ -1,3 +1,8 @@
+import { useState } from 'react'
+import {
+  computeSessionHighlights,
+  type SessionHighlightId,
+} from '../analytics/milestones'
 import {
   formatClock,
   formatSeconds,
@@ -10,8 +15,14 @@ import {
 } from '../exercises/situp/situpTypes'
 import { RepOutcome, WorkoutMode, type RepAttemptRecord } from '../exercises/types'
 import type { Language, TranslationDictionary } from '../i18n/types'
-import { IconDownload, IconTrash } from './Icons'
+import {
+  IconArrowRight,
+  IconAward,
+  IconDownload,
+  IconImage,
+} from './Icons'
 import { RepTimelineSvg } from './RepTimelineSvg'
+import { exportScorecardPng } from './scorecardPoster'
 
 type AnyStoredSession = StoredWorkoutSession<ExerciseAttemptBase>
 
@@ -55,11 +66,12 @@ function getVerificationTagTone(status: string): string {
   return 'caution'
 }
 
-/**
- * Firefly-inspired 240-degree open horseshoe execution arc showing strictly
- * measured outcome proportions (Valid vs Rejected vs Paused/Unscored) with zero
- * fabricated composite form score.
- */
+function getHighlightLabel(id: SessionHighlightId, dict: TranslationDictionary): string {
+  if (id === 'personal_best') return dict.milestones.personalBestBadge
+  if (id === 'clean_form_set') return dict.milestones.cleanSetTitle
+  return dict.milestones.tempo90Title
+}
+
 function SessionExecutionArc({
   validCount,
   rejectedCount,
@@ -102,7 +114,6 @@ function SessionExecutionArc({
           </linearGradient>
         </defs>
 
-        {/* Base 240-degree track */}
         <circle
           cx={cx}
           cy={cy}
@@ -115,7 +126,6 @@ function SessionExecutionArc({
           transform={`rotate(150 ${cx} ${cy})`}
         />
 
-        {/* Accepted valid segment (coral-to-amber warm focal arc) */}
         {validLen > 0 && (
           <circle
             cx={cx}
@@ -131,7 +141,6 @@ function SessionExecutionArc({
           />
         )}
 
-        {/* Rejected form-fault segment */}
         {rejectedLen > 0 && (
           <circle
             cx={cx}
@@ -147,7 +156,6 @@ function SessionExecutionArc({
           />
         )}
 
-        {/* Paused / unscored tracking-loss segment */}
         {unscoredLen > 0 && (
           <circle
             cx={cx}
@@ -163,7 +171,6 @@ function SessionExecutionArc({
           />
         )}
 
-        {/* Centered truthful numeric metric */}
         <text
           x={cx}
           y={cy - 4}
@@ -217,12 +224,12 @@ interface SessionResultsViewProps {
   lang?: Language
   dict: TranslationDictionary
   sourceVideoFile?: File | null
-  onSelectSession: (session: AnyStoredSession) => void
   onChangeAthleteName: (name: string) => void
   onExportJson: (session: AnyStoredSession) => void
-  onDeleteAll: () => void
   onNewWorkout: () => void
-  onOpenProfile?: () => void
+  onOpenHistory: () => void
+  onOpenAnalytics: () => void
+  onNotify?: (message: string) => void
 }
 
 export function SessionResultsView({
@@ -232,13 +239,15 @@ export function SessionResultsView({
   lang = 'en',
   dict,
   sourceVideoFile = null,
-  onSelectSession,
   onChangeAthleteName,
   onExportJson,
-  onDeleteAll,
   onNewWorkout,
-  onOpenProfile,
+  onOpenHistory,
+  onOpenAnalytics,
+  onNotify,
 }: SessionResultsViewProps) {
+  const [exportingPng, setExportingPng] = useState(false)
+
   const videoAnalysis = session?.videoAnalysis
   const isFailedUpload = Boolean(videoAnalysis && videoAnalysis.analysisStatus !== 'COMPLETED')
   const isSitupSession = session?.exerciseId === 'situp'
@@ -248,6 +257,8 @@ export function SessionResultsView({
   const validCount = session && !isFailedUpload ? session.metrics.validReps : 0
   const rejectedCount = session && !isFailedUpload ? session.metrics.invalidReps : 0
   const unscoredCount = session && !isFailedUpload ? session.metrics.unscoredCount : 0
+
+  const highlights = computeSessionHighlights(session, history)
 
   const reasonEntries = (() => {
     if (!session || isFailedUpload) return []
@@ -264,6 +275,25 @@ export function SessionResultsView({
     })
   })()
 
+  const handleDownloadScorecard = async () => {
+    if (!session || exportingPng) return
+    setExportingPng(true)
+    try {
+      await exportScorecardPng({
+        session,
+        athleteName,
+        highlights,
+        lang,
+        dict,
+      })
+      onNotify?.(dict.resultsExtra.scorecardSavedToast)
+    } catch {
+      onNotify?.(dict.resultsExtra.scorecardErrorToast)
+    } finally {
+      setExportingPng(false)
+    }
+  }
+
   return (
     <div className="results-layout">
       <header className="results-report-header">
@@ -279,6 +309,12 @@ export function SessionResultsView({
               <span className={`status-tag ${getVerificationTagTone(session.verificationStatus)}`}>
                 {dict.verificationLabels[session.verificationStatus]}
               </span>
+              {highlights.map((hid) => (
+                <span key={hid} className="status-tag valid">
+                  <IconAward size={12} />
+                  <span>{getHighlightLabel(hid, dict)}</span>
+                </span>
+              ))}
               <span className="muted-note tabular">
                 {new Date(session.endedAtIso).toLocaleString(
                   lang === 'ta' ? 'ta-IN' : 'en-IN',
@@ -294,11 +330,9 @@ export function SessionResultsView({
           )}
         </div>
         <div className="results-header-actions">
-          {onOpenProfile && (
-            <button type="button" className="btn-secondary" onClick={onOpenProfile}>
-              {dict.navProfile}
-            </button>
-          )}
+          <button type="button" className="btn-secondary" onClick={onOpenHistory}>
+            {dict.resultsExtra.viewAllHistoryBtn} ({history.length})
+          </button>
           <button type="button" className="btn-primary" onClick={onNewWorkout}>
             {dict.btnNewWorkout}
           </button>
@@ -306,8 +340,11 @@ export function SessionResultsView({
       </header>
 
       {!session ? (
-        <section className="panel">
+        <section className="panel empty-state-panel">
           <p className="muted-note">{dict.noSessionYet}</p>
+          <button type="button" className="btn-primary" onClick={onNewWorkout}>
+            {dict.progressPage.chooseExerciseBtn}
+          </button>
         </section>
       ) : (
         <>
@@ -346,7 +383,6 @@ export function SessionResultsView({
             </div>
           )}
 
-          {/* Hero Performance Band: Open Horseshoe Arc + 2×3 Hairline Grid */}
           <section className="results-hero-band" aria-label={dict.resultsTitle}>
             <SessionExecutionArc
               validCount={validCount}
@@ -449,7 +485,6 @@ export function SessionResultsView({
               )}
             </div>
 
-            {/* Signature Warm Ivory Editorial Scorecard Artifact */}
             <aside className="scorecard-warm" aria-label={dict.scorecardTitle}>
               <div className="scorecard-head">
                 <div>
@@ -520,13 +555,6 @@ export function SessionResultsView({
                       <span>{dict.framesProcessedLabel}</span>
                       <strong className="tabular">{videoAnalysis.processedFrames}</strong>
                     </div>
-                    <div className="telemetry-cell">
-                      <span>{dict.poseDetectedLabel}</span>
-                      <strong className="tabular">
-                        {videoAnalysis.poseDetectedFrames} (
-                        {videoAnalysis.trackingAvailabilityPct.toFixed(0)}%)
-                      </strong>
-                    </div>
                   </>
                 )}
               </div>
@@ -540,77 +568,42 @@ export function SessionResultsView({
 
               <p className="muted-note">{dict.nonMedicalNotice}</p>
 
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={() => onExportJson(session)}
-              >
-                <IconDownload size={15} />
-                <span>{dict.exportJsonBtn}</span>
-              </button>
+              <div className="scorecard-actions">
+                <button
+                  type="button"
+                  className="btn-secondary scorecard-png-btn"
+                  disabled={exportingPng || isFailedUpload}
+                  onClick={() => void handleDownloadScorecard()}
+                >
+                  <IconImage size={15} />
+                  <span>{dict.resultsExtra.downloadScorecardPngBtn}</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => onExportJson(session)}
+                >
+                  <IconDownload size={15} />
+                  <span>{dict.exportJsonBtn}</span>
+                </button>
+              </div>
             </aside>
           </div>
+
+          <nav className="results-footer-links" aria-label={dict.resultsTitle}>
+            <button type="button" className="btn-secondary" onClick={onOpenHistory}>
+              <span>
+                {dict.resultsExtra.viewAllHistoryBtn} ({history.length})
+              </span>
+              <IconArrowRight size={15} />
+            </button>
+            <button type="button" className="btn-secondary" onClick={onOpenAnalytics}>
+              <span>{dict.resultsExtra.viewAnalyticsBtn}</span>
+              <IconArrowRight size={15} />
+            </button>
+          </nav>
         </>
       )}
-
-      <section className="panel" aria-label={dict.historyTitle}>
-        <div className="panel-title-row" style={{ flexWrap: 'wrap' }}>
-          <h2 className="panel-title">{dict.historyTitle}</h2>
-          {history.length > 0 && (
-            <button type="button" className="btn-danger" onClick={onDeleteAll}>
-              <IconTrash size={15} />
-              <span>{dict.deleteAllBtn}</span>
-            </button>
-          )}
-        </div>
-
-        {history.length === 0 ? (
-          <p className="muted-note">{dict.historyEmpty}</p>
-        ) : (
-          <div className="history-ledger">
-            {history.map((item) => (
-              <button
-                key={item.sessionId}
-                type="button"
-                className={`history-row ${session?.sessionId === item.sessionId ? 'active' : ''}`}
-                onClick={() => onSelectSession(item)}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <span className="status-tag bronze">
-                    {getExerciseLabel(item.exerciseId, dict)}
-                  </span>
-                  <span className="status-tag">{getModeLabel(item.mode, dict)}</span>
-                  <strong className="tabular history-valid-count">
-                    {item.metrics.validReps} {dict.validRepsLabel}
-                  </strong>
-                  <span className="muted-note tabular">
-                    · {item.metrics.invalidReps} {dict.rejectedLabel} ·{' '}
-                    {formatClock(item.workoutDurationMs)}
-                  </span>
-                </div>
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <span className={`status-tag ${getVerificationTagTone(item.verificationStatus)}`}>
-                    {dict.verificationLabels[item.verificationStatus]}
-                  </span>
-                  <span className="muted-note tabular">
-                    {new Date(item.endedAtIso).toLocaleTimeString(
-                      lang === 'ta' ? 'ta-IN' : 'en-IN',
-                      {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      },
-                    )}
-                  </span>
-                </div>
-              </button>
-            ))}
-          </div>
-        )}
-
-        <p className="muted-note" style={{ marginTop: 12 }}>
-          {dict.viewSampleRoadmapNote}
-        </p>
-      </section>
     </div>
   )
 }
