@@ -60,16 +60,18 @@ function drawOverlay(
   if (!landmarks || landmarks.length === 0) return
 
   const accent =
-    phase === SquatPhase.BOTTOM_VALIDATED ||
-    phase === SquatPhase.READY_STANDING ||
-    phase === SitupPhase.TOP_VALIDATED ||
-    phase === SitupPhase.READY_SUPINE
-      ? '#c8ff2e'
-      : phase === SquatPhase.PAUSED_UNCERTAIN || phase === SitupPhase.PAUSED_UNCERTAIN
-        ? '#4dc9ff'
-        : phase === SquatPhase.UNREADY || phase === SitupPhase.WAITING_READINESS
-          ? '#ffb020'
-          : '#f3f5f8'
+    phase === SquatPhase.BOTTOM_VALIDATED || phase === SitupPhase.TOP_VALIDATED
+      ? '#27c93f'
+      : phase === SquatPhase.READY_STANDING || phase === SitupPhase.READY_SUPINE
+        ? '#ffcc00'
+        : phase === SquatPhase.PAUSED_UNCERTAIN || phase === SitupPhase.PAUSED_UNCERTAIN
+          ? '#7b9cff'
+          : phase === SquatPhase.UNREADY ||
+              phase === SquatPhase.CALIBRATING ||
+              phase === SitupPhase.WAITING_READINESS ||
+              phase === SitupPhase.SUPINE_CALIBRATING
+            ? '#ff9933'
+            : '#ffffff'
 
   ctx.lineWidth = Math.max(2.5, width / 210)
   ctx.lineCap = 'round'
@@ -94,7 +96,7 @@ function drawOverlay(
       (isLeftActiveEdge && (activeLeg === 'L' || activeLeg === 'BOTH')) ||
       (isRightActiveEdge && (activeLeg === 'R' || activeLeg === 'BOTH'))
 
-    ctx.strokeStyle = highlighted ? accent : 'rgba(243, 245, 248, 0.55)'
+    ctx.strokeStyle = highlighted ? accent : 'rgba(245, 244, 239, 0.52)'
     ctx.beginPath()
     ctx.moveTo(a.x * width, a.y * height)
     ctx.lineTo(b.x * width, b.y * height)
@@ -105,7 +107,7 @@ function drawOverlay(
     const p = landmarks[idx]
     if (!p) continue
     const vis = p.visibility ?? 1
-    ctx.fillStyle = vis >= 0.55 ? accent : '#ff5252'
+    ctx.fillStyle = vis >= 0.55 ? accent : '#ed1c24'
     ctx.beginPath()
     ctx.arc(p.x * width, p.y * height, Math.max(4, width / 120), 0, Math.PI * 2)
     ctx.fill()
@@ -116,12 +118,12 @@ function drawOverlay(
   const barH = Math.round(height * 0.42)
   const barX = 14
   const barY = Math.round((height - barH) / 2)
-  ctx.fillStyle = 'rgba(13, 16, 20, 0.65)'
+  ctx.fillStyle = 'rgba(11, 11, 8, 0.72)'
   ctx.fillRect(barX, barY, barW, barH)
 
   const clamped = Math.max(0, Math.min(1, romProgress))
   const fillH = Math.round(barH * clamped)
-  ctx.fillStyle = clamped >= 0.96 ? '#c8ff2e' : clamped >= 0.5 ? '#4dc9ff' : '#939faf'
+  ctx.fillStyle = clamped >= 0.96 ? '#27c93f' : clamped >= 0.5 ? '#ffcc00' : '#a59fa1'
   ctx.fillRect(barX, barY + (barH - fillH), barW, fillH)
 }
 

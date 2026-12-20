@@ -92,14 +92,14 @@ function drawEvidenceOverlay(
     ctx.setLineDash([5, 4])
     ctx.lineWidth = 1.5
 
-    // Knee crease reference line (cyan).
-    ctx.strokeStyle = 'rgba(77, 201, 255, 0.85)'
+    // Knee crease reference line (crisp white dashed).
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.82)'
     ctx.beginPath()
     ctx.moveTo(8, kneeY)
     ctx.lineTo(width - 8, kneeY)
     ctx.stroke()
 
-    // Parallel target line relative to calibrated hip-to-knee span (electric lime).
+    // Parallel target line relative to calibrated hip-to-knee span (India Green).
     if (opts.calibratedSpan !== null && opts.calibratedSpan > 0.03) {
       const targetHipY = (kneeYNorm - opts.targetDepthRatio * opts.calibratedSpan) * height
       if (
@@ -107,11 +107,11 @@ function drawEvidenceOverlay(
         opts.faultSelectionReason === EvidenceSelectionReason.DEPTH_ABOVE_PARALLEL_BOUNDARY &&
         hipY < targetHipY
       ) {
-        ctx.fillStyle = 'rgba(255, 176, 32, 0.25)'
+        ctx.fillStyle = 'rgba(237, 28, 36, 0.24)'
         ctx.fillRect(8, hipY, width - 16, Math.max(2, targetHipY - hipY))
       }
 
-      ctx.strokeStyle = 'rgba(200, 255, 46, 0.92)'
+      ctx.strokeStyle = 'rgba(39, 201, 63, 0.95)'
       ctx.beginPath()
       ctx.moveTo(8, targetHipY)
       ctx.lineTo(width - 8, targetHipY)
@@ -119,7 +119,7 @@ function drawEvidenceOverlay(
     }
 
     // Measured hip line.
-    ctx.strokeStyle = opts.isFaultCard ? 'rgba(255, 176, 32, 0.95)' : 'rgba(243, 245, 248, 0.85)'
+    ctx.strokeStyle = opts.isFaultCard ? 'rgba(237, 28, 36, 0.95)' : 'rgba(255, 204, 0, 0.9)'
     ctx.beginPath()
     ctx.moveTo(8, hipY)
     ctx.lineTo(width - 8, hipY)
@@ -136,9 +136,9 @@ function drawEvidenceOverlay(
     if (!a || !b || Math.min(a.vis, b.vis) < 0.35) continue
     ctx.strokeStyle = opts.isFaultCard
       ? opts.isUnscored
-        ? 'rgba(77, 201, 255, 0.92)'
-        : 'rgba(255, 176, 32, 0.95)'
-      : 'rgba(200, 255, 46, 0.92)'
+        ? 'rgba(123, 156, 255, 0.95)'
+        : 'rgba(237, 28, 36, 0.95)'
+      : 'rgba(39, 201, 63, 0.95)'
     ctx.beginPath()
     ctx.moveTo(a.x * width, a.y * height)
     ctx.lineTo(b.x * width, b.y * height)
@@ -150,12 +150,12 @@ function drawEvidenceOverlay(
     if (j.idx === BLAZEPOSE.NOSE) continue
     ctx.fillStyle =
       j.vis < 0.5
-        ? '#ff5252'
+        ? '#ed1c24'
         : opts.isFaultCard
           ? opts.isUnscored
-            ? '#4dc9ff'
-            : '#ffb020'
-          : '#c8ff2e'
+            ? '#7b9cff'
+            : '#ed1c24'
+          : '#27c93f'
     ctx.beginPath()
     ctx.arc(j.x * width, j.y * height, 3.2, 0, Math.PI * 2)
     ctx.fill()
@@ -179,9 +179,9 @@ function drawEvidenceOverlay(
   const boxH = 18
   const bx = 6
   const by = height - boxH - 6
-  ctx.fillStyle = 'rgba(13, 16, 20, 0.84)'
+  ctx.fillStyle = 'rgba(11, 11, 8, 0.86)'
   ctx.fillRect(bx, by, boxW, boxH)
-  ctx.fillStyle = opts.isFaultCard ? (opts.isUnscored ? '#4dc9ff' : '#ffb020') : '#c8ff2e'
+  ctx.fillStyle = opts.isFaultCard ? (opts.isUnscored ? '#7b9cff' : '#ff6b70') : '#27c93f'
   ctx.fillText(pillText, bx + 6, by + 12.5, boxW - 12)
   ctx.restore()
 }

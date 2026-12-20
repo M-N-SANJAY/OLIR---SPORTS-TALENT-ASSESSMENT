@@ -1,6 +1,8 @@
 import type { Language } from '../i18n/types'
 import { EarconKind, PRECOMPUTED_AUDIO_IDS, type CoachingCueId } from './phraseCatalog'
 
+export type VoiceAvailability = 'muted' | 'voice_ready' | 'tones_only'
+
 const precomputedSet = new Set<string>(PRECOMPUTED_AUDIO_IDS)
 
 /**
@@ -17,12 +19,14 @@ export class AudioEngine {
   private audioCtx: AudioContext | null
   private availabilityCache: Map<string, boolean>
   private currentAudio: HTMLAudioElement | null
+  private speechRequestId: number
 
   constructor(initialMuted = false) {
     this.muted = initialMuted
     this.audioCtx = null
     this.availabilityCache = new Map()
     this.currentAudio = null
+    this.speechRequestId = 0
   }
 
   setMuted(muted: boolean): void {
@@ -148,7 +152,24 @@ export class AudioEngine {
     }
   }
 
-  stopSpeech(): void {
+  async probeVoiceAvailability(lang: Language): Promise<VoiceAvailability> {
+    if (this.muted) return 'muted'
+    if (typeof window === 'undefined') return 'tones_only'
+
+    const hasPrecomputed = await this.hasClip(`/audio/${lang}/calib_done.mp3`)
+    if (hasPrecomputed) return 'voice_ready'
+
+    if ('speechSynthesis' in window) {
+      const targetPrefix = lang === 'ta' ? 'ta' : 'en'
+      const voices = window.speechSynthesis.getVoices()
+      if (voices.some((v) => v.lang.toLowerCase().startsWith(targetPrefix))) {
+        return 'voice_ready'
+      }
+    }
+    return 'tones_only'
+  }
+
+  private cancelActivePlayback(): void {
     if (this.currentAudio) {
       try {
         this.currentAudio.pause()
@@ -167,8 +188,16 @@ export class AudioEngine {
     }
   }
 
+  stopSpeech(): void {
+    this.speechRequestId += 1
+    this.cancelActivePlayback()
+  }
+
   speakCue(cueId: CoachingCueId, text: string, lang: Language): void {
     if (this.muted || typeof window === 'undefined') return
+    const reqId = ++this.speechRequestId
+    this.cancelActivePlayback()
+
     if (!precomputedSet.has(cueId)) {
       this.speakWithBrowserFallback(text, lang)
       return
@@ -177,15 +206,16 @@ export class AudioEngine {
     const url = `/audio/${lang}/${cueId}.mp3`
     void (async () => {
       const exists = await this.hasClip(url)
-      if (this.muted) return
+      if (this.muted || reqId !== this.speechRequestId) return
       if (exists) {
-        this.stopSpeech()
+        this.cancelActivePlayback()
         const audio = new Audio(url)
         this.currentAudio = audio
         audio.volume = 0.95
         try {
           await audio.play()
         } catch {
+          if (this.muted || reqId !== this.speechRequestId) return
           this.speakWithBrowserFallback(text, lang)
         }
       } else {

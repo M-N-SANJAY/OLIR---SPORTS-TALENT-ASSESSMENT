@@ -35,6 +35,12 @@ export interface TranslationDictionary {
   langSwitchLabel: string
   audioOn: string
   audioMuted: string
+  audioTonesOnly: string
+  audioUnavailableHint: string
+  themeDarkLabel: string
+  themeLightLabel: string
+  themeSwitchToLightAria: string
+  themeSwitchToDarkAria: string
   navWorkout: string
   navResults: string
   navProfile: string
@@ -129,6 +135,34 @@ export interface TranslationDictionary {
     UNKNOWN: string
     CAMERA_DISCONNECTED: string
   }
+  demoSectionTitle: string
+  demoStaticBadge: string
+  demoPhase1Label: string
+  demoPhase2Label: string
+  demoSquatPhase1Desc: string
+  demoSquatPhase2Desc: string
+  demoSitupPhase1Desc: string
+  demoSitupPhase2Desc: string
+  coachBriefTitle: string
+  coachPositioningTitle: string
+  coachExecutionTitle: string
+  coachMistakesTitle: string
+  coachAssessingTitle: string
+  squatMistakes: readonly [string, string, string]
+  situpMistakes: readonly [string, string, string]
+  squatAssessingSummary: string
+  situpAssessingSummary: string
+  sessionActiveBadge: string
+  sessionPausedBadge: string
+  countdownFinalLabel: string
+  readinessCompactReady: string
+  readinessShowChecks: string
+  readinessHideChecks: string
+  cueRejectedPrefix: string
+  formInsightsTitle: string
+  formInsightsAllClean: string
+  formInsightsNoAttempts: string
+  formDistributionAria: string
   guideTitle: string
   guideTip1: string
   guideTip2: string

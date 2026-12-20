@@ -813,7 +813,7 @@ export function AthleteProfileView({
                         y1={y}
                         x2={trendChartW - tPadR}
                         y2={y}
-                        stroke={tick === 0 ? '#8c99a8' : '#dde3ec'}
+                        stroke={tick === 0 ? 'var(--chart-baseline)' : 'var(--chart-grid)'}
                         strokeWidth="1"
                         strokeDasharray={tick === 0 ? undefined : '3 3'}
                       />
@@ -821,7 +821,7 @@ export function AthleteProfileView({
                         x={tPadL - 8}
                         y={y + 4}
                         textAnchor="end"
-                        fill="#4a5565"
+                        fill="var(--chart-axis)"
                         fontSize="11"
                         className="tabular"
                       >
@@ -834,7 +834,7 @@ export function AthleteProfileView({
                   <path
                     d={trendPath}
                     fill="none"
-                    stroke="#0d1014"
+                    stroke="var(--chart-trend-neutral)"
                     strokeWidth="2.5"
                     strokeLinejoin="miter"
                   />
@@ -868,15 +868,15 @@ export function AthleteProfileView({
                         y={cy - (isFocused ? 6 : 5)}
                         width={isFocused ? 12 : 10}
                         height={isFocused ? 12 : 10}
-                        fill={pt.isPersonalBest ? '#146c2e' : '#0d1014'}
-                        stroke={isFocused ? '#c8ff2e' : '#ffffff'}
+                        fill={pt.isPersonalBest ? 'var(--status-valid-chart)' : 'var(--chart-trend-neutral)'}
+                        stroke={isFocused ? 'var(--accent-primary)' : 'var(--bg-surface)'}
                         strokeWidth={isFocused ? '2.5' : '1.5'}
                       />
                       <text
                         x={cx}
                         y={trendChartH - 12}
                         textAnchor="middle"
-                        fill="#4a5565"
+                        fill="var(--chart-axis)"
                         fontSize="10.5"
                         className="tabular"
                       >
@@ -1163,7 +1163,7 @@ export function AthleteProfileView({
                               y1={y}
                               x2={repChartW - rPadR}
                               y2={y}
-                              stroke={tick === 0 ? '#8c99a8' : '#dde3ec'}
+                              stroke={tick === 0 ? 'var(--chart-baseline)' : 'var(--chart-grid)'}
                               strokeWidth="1"
                               strokeDasharray={tick === 0 ? undefined : '3 3'}
                             />
@@ -1171,7 +1171,7 @@ export function AthleteProfileView({
                               x={rPadL - 8}
                               y={y + 4}
                               textAnchor="end"
-                              fill="#4a5565"
+                              fill="var(--chart-axis)"
                               fontSize="11"
                               className="tabular"
                             >
@@ -1185,7 +1185,7 @@ export function AthleteProfileView({
                         <path
                           d={validRepPath}
                           fill="none"
-                          stroke="#146c2e"
+                          stroke="var(--status-valid-chart)"
                           strokeWidth="2.5"
                           strokeLinejoin="miter"
                         />
@@ -1195,10 +1195,10 @@ export function AthleteProfileView({
                         const isSelected = activeRepNode?.seq === node.seq
                         const fill =
                           node.outcome === RepOutcome.ACCEPTED_REP
-                            ? '#146c2e'
+                            ? 'var(--status-valid-chart)'
                             : node.outcome === RepOutcome.REJECTED_REP
-                              ? '#9a5b00'
-                              : '#0b5d8a'
+                              ? 'var(--status-reject-chart)'
+                              : 'var(--status-info-chart)'
                         const axisLabel =
                           !useSequenceAxis && node.xLabelSec !== null
                             ? `${node.xLabelSec}s`
@@ -1230,8 +1230,8 @@ export function AthleteProfileView({
                                 width="18"
                                 height="18"
                                 fill="none"
-                                stroke="#0d1014"
-                                strokeWidth="1.5"
+                                stroke="var(--accent-primary)"
+                                strokeWidth="2"
                               />
                             )}
                             {node.outcome === RepOutcome.REJECTED_REP ? (
@@ -1245,7 +1245,7 @@ export function AthleteProfileView({
                                 y={y - 5}
                                 width="10"
                                 height="10"
-                                fill="#ffffff"
+                                fill="var(--bg-surface)"
                                 stroke={fill}
                                 strokeWidth="2.5"
                               />
@@ -1256,7 +1256,7 @@ export function AthleteProfileView({
                               x={x}
                               y={repChartH - 12}
                               textAnchor="middle"
-                              fill={isSelected ? '#0d1014' : '#4a5565'}
+                              fill={isSelected ? 'var(--ink-strong)' : 'var(--chart-axis)'}
                               fontWeight={isSelected ? '700' : '400'}
                               fontSize="10.5"
                               className="tabular"

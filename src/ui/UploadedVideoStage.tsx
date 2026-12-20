@@ -55,7 +55,7 @@ function drawPreviewSkeleton(
   if (!landmarks || landmarks.length === 0) return
 
   ctx.lineWidth = 3
-  ctx.strokeStyle = '#c8ff2e'
+  ctx.strokeStyle = '#ffcc00'
   for (const [a, b] of PREVIEW_BONES) {
     const p1 = landmarks[a]
     const p2 = landmarks[b]
@@ -67,7 +67,7 @@ function drawPreviewSkeleton(
     ctx.stroke()
   }
 
-  ctx.fillStyle = '#f3f5f8'
+  ctx.fillStyle = '#ffffff'
   const joints = [
     BLAZEPOSE.LEFT_SHOULDER,
     BLAZEPOSE.RIGHT_SHOULDER,
@@ -291,7 +291,7 @@ export function UploadedVideoStage({
       <canvas ref={canvasRef} className="stage-canvas" />
 
       <div className="stage-top-badges">
-        <span className="phase-badge cyan">
+        <span className="phase-badge info">
           <span className="phase-dot" aria-hidden="true" />
           {modelLoading ? dict.loadingModel : dict.uploadAnalyzingTitle}
         </span>

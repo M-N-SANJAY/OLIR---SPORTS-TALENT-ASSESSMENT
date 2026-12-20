@@ -37,11 +37,14 @@ export interface DraftWorkout<
   updatedAtIso: string
 }
 
+export type ThemeMode = 'dark' | 'light'
+
 export interface AppSettings {
   id: 'user_settings'
   language: Language
   muted: boolean
   athleteName: string
+  theme?: ThemeMode
 }
 
 export interface WorkoutStorageAdapter {
@@ -193,6 +196,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   language: 'en',
   muted: false,
   athleteName: '',
+  theme: 'dark',
 }
 
 export function createIndexedDbStorageAdapter(): WorkoutStorageAdapter {
@@ -447,6 +451,7 @@ export function createSessionStore(adapter: WorkoutStorageAdapter): SessionStore
           }
           const current = await adapter.loadSettings()
           await adapter.saveSettings({
+            ...current,
             language: current.language,
             muted: current.muted,
             athleteName: normalized.displayName,

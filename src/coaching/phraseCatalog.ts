@@ -44,4 +44,13 @@ export const PRECOMPUTED_AUDIO_IDS: readonly CoachingCueId[] = [
   'countdown_2',
   'countdown_1',
   'session_complete',
+  'situp_setup_side_view',
+  'situp_calib_ready',
+  'situp_calib_knees',
+  'situp_calib_done',
+  'cue_situp_higher',
+  'cue_situp_no_bridge',
+  'cue_situp_keep_feet_down',
+  'cue_situp_control_momentum',
+  'cue_situp_return_supine',
 ] as const

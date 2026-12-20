@@ -50,10 +50,10 @@ function getAttemptReasonText(a: AnyTimelineAttempt, dict: TranslationDictionary
 
 function outcomeColor(outcome: RepOutcome): string {
   return outcome === RepOutcome.ACCEPTED_REP
-    ? '#c8ff2e'
+    ? 'var(--status-valid-chart)'
     : outcome === RepOutcome.REJECTED_REP
-      ? '#ffb020'
-      : '#4dc9ff'
+      ? 'var(--status-reject-chart)'
+      : 'var(--status-info-chart)'
 }
 
 function waitCompactVideoEvent(
@@ -304,15 +304,15 @@ export function RepTimelineSvg({
         <h2 className="panel-title">{dict.timelineTitle}</h2>
         <div className="timeline-legend">
           <span className="legend-item">
-            <span className="legend-swatch" style={{ background: '#c8ff2e' }} />
+            <span className="legend-swatch valid" />
             {dict.timelineValidLegend}
           </span>
           <span className="legend-item">
-            <span className="legend-swatch" style={{ background: '#ffb020', borderRadius: 2 }} />
+            <span className="legend-swatch rejected" />
             {dict.timelineRejectedLegend}
           </span>
           <span className="legend-item">
-            <span className="legend-swatch" style={{ background: '#4dc9ff' }} />
+            <span className="legend-swatch info" />
             {dict.timelineUnscoredLegend}
           </span>
         </div>
@@ -358,7 +358,7 @@ export function RepTimelineSvg({
                   y1={y}
                   x2={width - padR}
                   y2={y}
-                  stroke="#28303e"
+                  stroke={tick === 0 ? 'var(--chart-baseline)' : 'var(--chart-grid)'}
                   strokeWidth="1"
                   strokeDasharray={tick === 0 ? undefined : '3 4'}
                 />
@@ -366,7 +366,7 @@ export function RepTimelineSvg({
                   x={padL - 8}
                   y={y + 4}
                   textAnchor="end"
-                  fill="#939faf"
+                  fill="var(--chart-axis)"
                   fontSize="11"
                   className="tabular"
                 >
@@ -381,11 +381,11 @@ export function RepTimelineSvg({
             <path
               d={validPath}
               fill="none"
-              stroke="#c8ff2e"
+              stroke="var(--status-valid-chart)"
               strokeWidth="2.5"
               strokeLinejoin="round"
               strokeLinecap="round"
-              opacity="0.88"
+              opacity="0.9"
             />
           )}
 
@@ -493,7 +493,11 @@ export function RepTimelineSvg({
                     cx={x}
                     cy={y}
                     r={a.outcome === RepOutcome.ACCEPTED_REP ? 6.5 : 5.5}
-                    fill={a.outcome === RepOutcome.UNSCORED_TRACKING_LOSS ? '#0d1014' : color}
+                    fill={
+                      a.outcome === RepOutcome.UNSCORED_TRACKING_LOSS
+                        ? 'var(--bg-surface)'
+                        : color
+                    }
                     stroke={color}
                     strokeWidth="2.5"
                   />
@@ -502,7 +506,8 @@ export function RepTimelineSvg({
                   x={x}
                   y={height - 10}
                   textAnchor="middle"
-                  fill={isPinned ? '#f3f5f8' : '#939faf'}
+                  fill={isPinned ? 'var(--ink-strong)' : 'var(--chart-axis)'}
+                  fontWeight={isPinned ? '700' : '400'}
                   fontSize="11"
                   className="tabular"
                 >
@@ -562,13 +567,13 @@ export function RepTimelineSvg({
                 <canvas ref={miniCanvasRef} className="timeline-compact-thumb" />
               )}
               <div className="timeline-compact-meta">
-                <div className="tabular" style={{ fontSize: 12, fontWeight: 700, color: '#f3f5f8' }}>
+                <div className="tabular timeline-compact-ts">
                   {formatTimestampMs(compactSeekMs)}
                 </div>
-                <div style={{ fontSize: 11.5, color: '#c0c8d4', lineHeight: 1.35 }}>
+                <div className="timeline-compact-reason">
                   {getAttemptReasonText(compactAttempt, dict)}
                 </div>
-                <div className="tabular" style={{ fontSize: 11, color: '#939faf' }}>
+                <div className="tabular timeline-compact-stat">
                   {isSitupAttemptRecord(compactAttempt)
                     ? `+${Math.round(compactAttempt.peakTrunkElevationDeg)}° · Hip ${Math.round(compactAttempt.minHipAngleDeg)}° · ${compactAttempt.minShoulderKneeRatio.toFixed(2)}`
                     : `${Math.round(compactAttempt.minKneeAngleDeg)}° · ${compactAttempt.minDescentRatio.toFixed(2)}`}
@@ -617,9 +622,9 @@ export function RepTimelineSvg({
                 color:
                   getAttemptQuality(pinnedSitup) === DepthQuality.BORDERLINE_PARALLEL ||
                   getAttemptQuality(pinnedSitup) === DepthQuality.BORDERLINE_SHALLOW
-                    ? '#ffb020'
+                    ? 'var(--status-caution-text)'
                     : getAttemptQuality(pinnedSitup) === DepthQuality.CLEAR_PASS
-                      ? '#c8ff2e'
+                      ? 'var(--status-valid-text)'
                       : undefined,
               }}
             >
@@ -685,8 +690,8 @@ export function RepTimelineSvg({
                     style={{
                       color:
                         pinnedSitup.outcome === RepOutcome.UNSCORED_TRACKING_LOSS
-                          ? '#4dc9ff'
-                          : '#ffb020',
+                          ? 'var(--status-info-text)'
+                          : 'var(--status-reject-text)',
                     }}
                   >
                     {formatTimestampMs(pinnedSitup.evidence.faultTimestampMs)}
@@ -699,12 +704,12 @@ export function RepTimelineSvg({
           <div style={{ gridColumn: '1 / -1' }}>
             <span>{dict.situpReasons[pinnedSitup.reasonCode]}</span>
             {pinnedSitup.evidence?.unscoredReason && (
-              <div className="muted-note" style={{ color: '#4dc9ff', marginTop: 4 }}>
+              <div className="muted-note" style={{ color: 'var(--status-info-text)', marginTop: 4 }}>
                 {dict.unscoredReasons[pinnedSitup.evidence.unscoredReason]}
               </div>
             )}
             {pinnedSitup.tempoNote === 'FAST_TEMPO' && (
-              <div className="muted-note" style={{ color: '#4dc9ff', marginTop: 4 }}>
+              <div className="muted-note" style={{ color: 'var(--status-info-text)', marginTop: 4 }}>
                 {dict.repFastTempoNote}
               </div>
             )}
@@ -783,9 +788,9 @@ export function RepTimelineSvg({
                   color:
                     evidenceView.depthQuality === DepthQuality.BORDERLINE_PARALLEL ||
                     evidenceView.depthQuality === DepthQuality.BORDERLINE_SHALLOW
-                      ? '#ffb020'
+                      ? 'var(--status-caution-text)'
                       : evidenceView.depthQuality === DepthQuality.CLEAR_PASS
-                        ? '#c8ff2e'
+                        ? 'var(--status-valid-text)'
                         : undefined,
                 }}
               >

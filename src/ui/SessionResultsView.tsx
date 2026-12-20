@@ -8,8 +8,15 @@ import {
   isSitupAttemptRecord,
   type SitupAttemptRecord,
 } from '../exercises/situp/situpTypes'
-import type { RepAttemptRecord } from '../exercises/types'
+import { RepOutcome, WorkoutMode, type RepAttemptRecord } from '../exercises/types'
 import type { TranslationDictionary } from '../i18n/types'
+import {
+  IconCheck,
+  IconDownload,
+  IconPauseCircle,
+  IconRejectDiamond,
+  IconTrash,
+} from './Icons'
 import { RepTimelineSvg } from './RepTimelineSvg'
 
 type AnyStoredSession = StoredWorkoutSession<ExerciseAttemptBase>
@@ -27,6 +34,31 @@ function getExerciseLabel(exerciseId: string, dict: TranslationDictionary): stri
   if (exerciseId === 'situp') return dict.exerciseSitup
   if (!exerciseId || exerciseId === 'squat') return dict.exerciseSquat
   return exerciseId
+}
+
+function getModeLabel(mode: WorkoutMode, dict: TranslationDictionary): string {
+  if (mode === WorkoutMode.TIMED_30) return dict.modeTimed30
+  if (mode === WorkoutMode.TIMED_60) return dict.modeTimed60
+  return dict.modeUnlimited
+}
+
+function getReasonLabel(
+  exerciseId: string,
+  reasonCode: string,
+  dict: TranslationDictionary,
+): string {
+  if (exerciseId === 'situp') {
+    const map = dict.situpReasons as Readonly<Record<string, string>>
+    return map[reasonCode] ?? reasonCode
+  }
+  const map = dict.reasons as Readonly<Record<string, string>>
+  return map[reasonCode] ?? reasonCode
+}
+
+function getVerificationTagTone(status: string): string {
+  if (status === 'LIVE_VERIFIED') return 'valid'
+  if (status === 'LOCAL_RECORDED_AWAITING_SYNC') return 'info'
+  return 'caution'
 }
 
 interface SessionResultsViewProps {
@@ -61,11 +93,57 @@ export function SessionResultsView({
   const isSitupSession = session?.exerciseId === 'situp'
   const guideSteps = isSitupSession ? dict.situpUploadGuideSteps : dict.uploadGuideSteps
 
+  // Summarize form outcomes strictly from recorded attempt records.
+  const totalAttempts = session && !isFailedUpload ? session.attempts.length : 0
+  const validCount = session && !isFailedUpload ? session.metrics.validReps : 0
+  const rejectedCount = session && !isFailedUpload ? session.metrics.invalidReps : 0
+  const unscoredCount = session && !isFailedUpload ? session.metrics.unscoredCount : 0
+  const validPct = totalAttempts > 0 ? (validCount / totalAttempts) * 100 : 0
+  const rejectedPct = totalAttempts > 0 ? (rejectedCount / totalAttempts) * 100 : 0
+  const unscoredPct = totalAttempts > 0 ? (unscoredCount / totalAttempts) * 100 : 0
+
+  const reasonEntries = (() => {
+    if (!session || isFailedUpload) return []
+    const counts = new Map<string, { outcome: RepOutcome; count: number }>()
+    for (const a of session.attempts) {
+      const code = a.reasonCode
+      const key = `${a.outcome}:${code}`
+      const prev = counts.get(key)
+      counts.set(key, { outcome: a.outcome, count: (prev?.count ?? 0) + 1 })
+    }
+    return Array.from(counts.entries()).map(([key, val]) => {
+      const code = key.slice(key.indexOf(':') + 1)
+      return { key, code, outcome: val.outcome, count: val.count }
+    })
+  })()
+
   return (
     <div className="results-layout">
-      <div className="panel-title-row" style={{ flexWrap: 'wrap' }}>
-        <h1 style={{ margin: 0, fontSize: 26, fontWeight: 700 }}>{dict.resultsTitle}</h1>
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+      <header className="results-report-header">
+        <div>
+          <span className="section-kicker">{dict.scorecardTitle}</span>
+          <h1 className="results-report-title">{dict.resultsTitle}</h1>
+          {session && (
+            <div className="results-meta-row">
+              <span className="status-tag gold">
+                {getExerciseLabel(session.exerciseId, dict)}
+              </span>
+              <span className="status-tag">{getModeLabel(session.mode, dict)}</span>
+              <span className={`status-tag ${getVerificationTagTone(session.verificationStatus)}`}>
+                {dict.verificationLabels[session.verificationStatus]}
+              </span>
+              <span className="muted-note tabular">
+                {new Date(session.endedAtIso).toLocaleString([], {
+                  day: '2-digit',
+                  month: 'short',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+              </span>
+            </div>
+          )}
+        </div>
+        <div className="results-header-actions">
           {onOpenProfile && (
             <button type="button" className="btn-secondary" onClick={onOpenProfile}>
               {dict.navProfile}
@@ -75,7 +153,7 @@ export function SessionResultsView({
             {dict.btnNewWorkout}
           </button>
         </div>
-      </div>
+      </header>
 
       {!session ? (
         <section className="panel">
@@ -86,15 +164,15 @@ export function SessionResultsView({
           {isFailedUpload && videoAnalysis && (
             <section className="video-failure-card" role="alert">
               <div className="panel-title-row" style={{ flexWrap: 'wrap' }}>
-                <h2 className="panel-title" style={{ color: '#ffd380' }}>
+                <h2 className="panel-title">
                   {dict.videoAnalysisStatuses[videoAnalysis.analysisStatus]}
                 </h2>
-                <span className="status-tag amber">
+                <span className="status-tag caution">
                   {dict.verificationLabels[session.verificationStatus]}
                 </span>
               </div>
               {videoAnalysis.failureReason && (
-                <p style={{ margin: '6px 0 12px', fontSize: 14, color: '#f3f5f8' }}>
+                <p>
                   {dict.videoFailureExplanations[videoAnalysis.failureReason] ??
                     videoAnalysis.failureReason}
                 </p>
@@ -119,15 +197,21 @@ export function SessionResultsView({
           )}
 
           <div className="stats-strip">
-            <div className="metric-card">
-              <span>{dict.validRepsLabel}</span>
-              <strong className="lime tabular">
+            <div className="metric-card is-valid">
+              <span>
+                <IconCheck size={13} />
+                <span>{dict.validRepsLabel}</span>
+              </span>
+              <strong className="valid tabular">
                 {isFailedUpload ? '—' : session.metrics.validReps}
               </strong>
             </div>
-            <div className="metric-card">
-              <span>{dict.rejectedLabel}</span>
-              <strong className="amber tabular">
+            <div className="metric-card is-rejected">
+              <span>
+                <IconRejectDiamond size={10} />
+                <span>{dict.rejectedLabel}</span>
+              </span>
+              <strong className="rejected tabular">
                 {isFailedUpload ? '—' : session.metrics.invalidReps}
               </strong>
             </div>
@@ -155,6 +239,69 @@ export function SessionResultsView({
 
           <p className="muted-note">{dict.validOnlyNote}</p>
 
+          {!isFailedUpload && (
+            <section className="panel insights-panel" aria-label={dict.formInsightsTitle}>
+              <div className="panel-title-row" style={{ marginBottom: 0 }}>
+                <h2 className="panel-title">{dict.formInsightsTitle}</h2>
+                <span className="status-tag tabular">
+                  {validCount} / {totalAttempts} {dict.validRepsLabel}
+                </span>
+              </div>
+
+              {totalAttempts === 0 ? (
+                <p className="muted-note">{dict.formInsightsNoAttempts}</p>
+              ) : (
+                <>
+                  <div
+                    className="distribution-bar"
+                    role="img"
+                    aria-label={dict.formDistributionAria}
+                  >
+                    {validPct > 0 && (
+                      <div className="dist-seg-valid" style={{ width: `${validPct}%` }} />
+                    )}
+                    {rejectedPct > 0 && (
+                      <div className="dist-seg-rejected" style={{ width: `${rejectedPct}%` }} />
+                    )}
+                    {unscoredPct > 0 && (
+                      <div className="dist-seg-unscored" style={{ width: `${unscoredPct}%` }} />
+                    )}
+                  </div>
+
+                  {rejectedCount === 0 && unscoredCount === 0 && validCount > 0 && (
+                    <p className="muted-note">{dict.formInsightsAllClean}</p>
+                  )}
+
+                  {reasonEntries.length > 0 && (
+                    <ul className="insights-reason-list">
+                      {reasonEntries.map((entry) => {
+                        const tone =
+                          entry.outcome === RepOutcome.ACCEPTED_REP
+                            ? 'valid'
+                            : entry.outcome === RepOutcome.REJECTED_REP
+                              ? 'rejected'
+                              : 'info'
+                        return (
+                          <li key={entry.key} className={`insights-reason-chip ${tone}`}>
+                            {tone === 'valid' ? (
+                              <IconCheck size={13} />
+                            ) : tone === 'rejected' ? (
+                              <IconRejectDiamond size={10} />
+                            ) : (
+                              <IconPauseCircle size={13} />
+                            )}
+                            <span>{getReasonLabel(session.exerciseId, entry.code, dict)}</span>
+                            <strong className="tabular">×{entry.count}</strong>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  )}
+                </>
+              )}
+            </section>
+          )}
+
           <div className="results-two-col">
             <RepTimelineSvg
               attempts={session.attempts.filter(isTimelineAttempt)}
@@ -166,16 +313,16 @@ export function SessionResultsView({
             <aside className="scorecard" aria-label={dict.scorecardTitle}>
               <div className="scorecard-head">
                 <div>
-                  <div style={{ fontSize: 12, fontWeight: 700, color: '#c8ff2e' }}>
+                  <div className="scorecard-brand">
                     {dict.brandName} · {getExerciseLabel(session.exerciseId, dict)}
                   </div>
-                  <h2 style={{ margin: '2px 0 0', fontSize: 20 }}>{dict.scorecardTitle}</h2>
+                  <h2 className="scorecard-title">{dict.scorecardTitle}</h2>
                 </div>
-                <span className="status-tag lime">{dict.provenanceMeasured}</span>
+                <span className="status-tag valid">{dict.provenanceMeasured}</span>
               </div>
 
-              <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
-                <span style={{ color: '#939faf', fontWeight: 600 }}>{dict.athleteNameLabel}</span>
+              <label className="name-field">
+                <span>{dict.athleteNameLabel}</span>
                 <input
                   className="name-input"
                   type="text"
@@ -244,31 +391,23 @@ export function SessionResultsView({
                 )}
               </div>
 
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <span
-                  className={`status-tag ${
-                    session.verificationStatus === 'LIVE_VERIFIED' ? 'lime' : 'amber'
-                  }`}
-                >
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <span className={`status-tag ${getVerificationTagTone(session.verificationStatus)}`}>
                   {dict.verificationLabels[session.verificationStatus]}
                 </span>
-                {!isFailedUpload && (
-                  <span className="status-tag">{dict.savedLocalBadge}</span>
-                )}
+                {!isFailedUpload && <span className="status-tag">{dict.savedLocalBadge}</span>}
               </div>
 
               <p className="muted-note">{dict.nonMedicalNotice}</p>
 
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  style={{ flex: 1 }}
-                  onClick={() => onExportJson(session)}
-                >
-                  {dict.exportJsonBtn}
-                </button>
-              </div>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => onExportJson(session)}
+              >
+                <IconDownload size={15} />
+                <span>{dict.exportJsonBtn}</span>
+              </button>
             </aside>
           </div>
         </>
@@ -278,7 +417,8 @@ export function SessionResultsView({
         <div className="panel-title-row" style={{ flexWrap: 'wrap' }}>
           <h2 className="panel-title">{dict.historyTitle}</h2>
           <button type="button" className="btn-danger" onClick={onDeleteAll}>
-            {dict.deleteAllBtn}
+            <IconTrash size={15} />
+            <span>{dict.deleteAllBtn}</span>
           </button>
         </div>
 
@@ -293,24 +433,21 @@ export function SessionResultsView({
                 className={`history-row ${session?.sessionId === item.sessionId ? 'active' : ''}`}
                 onClick={() => onSelectSession(item)}
               >
-                <div>
-                  <span className="status-tag" style={{ marginRight: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span className="status-tag gold">
                     {getExerciseLabel(item.exerciseId, dict)}
                   </span>
-                  <strong className="tabular" style={{ color: '#c8ff2e' }}>
+                  <span className="status-tag">{getModeLabel(item.mode, dict)}</span>
+                  <strong className="tabular history-valid-count">
                     {item.metrics.validReps} {dict.validRepsLabel}
-                  </strong>{' '}
-                  <span className="muted-note">
+                  </strong>
+                  <span className="muted-note tabular">
                     · {item.metrics.invalidReps} {dict.rejectedLabel} ·{' '}
                     {formatClock(item.workoutDurationMs)}
                   </span>
                 </div>
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <span
-                    className={`status-tag ${
-                      item.verificationStatus === 'LIVE_VERIFIED' ? 'lime' : 'amber'
-                    }`}
-                  >
+                  <span className={`status-tag ${getVerificationTagTone(item.verificationStatus)}`}>
                     {dict.verificationLabels[item.verificationStatus]}
                   </span>
                   <span className="muted-note tabular">
