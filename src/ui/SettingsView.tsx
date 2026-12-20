@@ -17,6 +17,7 @@ interface SettingsViewProps {
   a11y: AccessibilityPrefs
   sessionCount: number
   pwaUpdateReady: boolean
+  pwaUpdating?: boolean
   dict: TranslationDictionary
   onToggleLang: () => void
   onToggleTheme: () => void
@@ -35,6 +36,7 @@ export function SettingsView({
   a11y,
   sessionCount,
   pwaUpdateReady,
+  pwaUpdating = false,
   dict,
   onToggleLang,
   onToggleTheme,
@@ -198,7 +200,12 @@ export function SettingsView({
             <span className="muted-note">{s.pwaCurrentNote}</span>
           </div>
           {pwaUpdateReady && (
-            <button type="button" className="btn-primary" onClick={onApplyPwaUpdate}>
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={pwaUpdating}
+              onClick={onApplyPwaUpdate}
+            >
               {dict.pwaUpdateBtn}
             </button>
           )}

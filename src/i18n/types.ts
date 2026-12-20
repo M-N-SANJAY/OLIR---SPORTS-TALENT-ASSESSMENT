@@ -126,6 +126,23 @@ export interface TranslationDictionary {
     cue_situp_keep_feet_down: string
     cue_situp_control_momentum: string
     cue_situp_return_supine: string
+    onboard_welcome: string
+    onboard_camera_guide: string
+    setup_permission_guide: string
+    setup_all_gates_ready: string
+    prep_squat_intro: string
+    prep_situp_intro: string
+    squat_encourage_steady: string
+    situp_valid_rep: string
+    situp_encourage_steady: string
+    results_review_clean: string
+    results_review_mixed: string
+    results_review_retry: string
+  }
+  voiceUi: {
+    guideBtn: string
+    listenSetupBtn: string
+    summaryBtn: string
   }
   cameraErrors: {
     PERMISSION_DENIED: string

@@ -23,6 +23,8 @@ import {
   OLIR_PWA_MANIFEST,
   OLIR_THEME_COLOR,
   PRECACHE_GLOB_IGNORES,
+  PRECACHE_GLOB_PATTERNS,
+  resolveHttpCacheControlHeader,
   VITE_HASHED_ASSET_PATTERN,
 } from '../src/pwa/pwaConfig'
 import {
@@ -353,62 +355,243 @@ describe('Phase 3 — Cache configuration, SW safety & MediaPipe pruning', () =>
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 
-  it('activates sw-lifecycle.js reload only when upgrading a prior precached shell', async () => {
+  it('handles user-confirmed SKIP_WAITING and evicts legacy audio manifest without auto-reloading clients', async () => {
     const lifecyclePath = path.join(ROOT_DIR, 'public/sw-lifecycle.js')
     expect(existsSync(lifecyclePath)).toBe(true)
     const source = readFileSync(lifecyclePath, 'utf8')
 
-    async function runActivate(urls: string[]) {
-      let activateHandler: ((event: { waitUntil: (p: Promise<unknown>) => void }) => void) | null =
-        null
-      let pending: Promise<unknown> | null = null
-      const claim = vi.fn(async () => {})
-      const navigate = vi.fn(async () => {})
-      const client = { url: 'http://localhost:4173/', navigate }
-      const matchAll = vi.fn(async () => [client])
+    let messageHandler: ((event: { data?: { type?: string } }) => void) | null = null
+    let activateHandler: ((event: { waitUntil: (p: Promise<unknown>) => void }) => void) | null =
+      null
+    let pending: Promise<unknown> | null = null
+    const skipWaiting = vi.fn()
+    const navigate = vi.fn(async () => {})
+    const deletedUrls: string[] = []
 
-      const fakeSelf = {
-        addEventListener(type: string, handler: typeof activateHandler) {
-          if (type === 'activate') activateHandler = handler
-        },
-        caches: {
-          keys: async () => ['workbox-precache-v2-http://localhost:4173/'],
-          open: async () => ({
-            keys: async () => urls.map((url) => ({ url })),
-          }),
-        },
-        clients: {
-          claim,
-          matchAll,
-        },
-      }
+    const buckets = new Map<string, string[]>([
+      [
+        'olir-audio-v1',
+        [
+          'https://olir.example/audio/manifest.json',
+          'https://olir.example/audio/ta/calib_done.mp3',
+        ],
+      ],
+      ['olir-mediapipe-v1.5.0', ['https://olir.example/mediapipe/pose_landmarker_lite.task']],
+    ])
 
-      const fn = new Function('self', source) as (s: typeof fakeSelf) => void
-      fn(fakeSelf)
-      expect(activateHandler).not.toBeNull()
-      activateHandler!({
-        waitUntil(p) {
-          pending = p
-        },
-      })
-      await pending
-      return { claim, navigate }
+    const fakeSelf = {
+      skipWaiting,
+      addEventListener(type: string, handler: unknown) {
+        if (type === 'message') messageHandler = handler as typeof messageHandler
+        if (type === 'activate') activateHandler = handler as typeof activateHandler
+      },
+      caches: {
+        keys: async () => Array.from(buckets.keys()),
+        open: async (name: string) => ({
+          keys: async () => (buckets.get(name) ?? []).map((url) => ({ url })),
+          delete: async (req: { url: string } | string) => {
+            const url = typeof req === 'string' ? req : req.url
+            deletedUrls.push(`${name}:${url}`)
+            return true
+          },
+        }),
+      },
+      clients: {
+        matchAll: async () => [{ url: 'https://olir.example/', navigate }],
+      },
     }
 
-    const fresh = await runActivate([
-      'http://localhost:4173/index.html?__WB_REVISION__=rev1',
-      'http://localhost:4173/assets/index-NewHash1.js',
-    ])
-    expect(fresh.claim).not.toHaveBeenCalled()
-    expect(fresh.navigate).not.toHaveBeenCalled()
+    const fn = new Function('self', source) as (s: typeof fakeSelf) => void
+    fn(fakeSelf)
 
-    const upgrade = await runActivate([
-      'http://localhost:4173/index.html?__WB_REVISION__=revOld',
-      'http://localhost:4173/index.html?__WB_REVISION__=revNew',
-      'http://localhost:4173/assets/index-NewHash1.js',
-    ])
-    expect(upgrade.claim).toHaveBeenCalledTimes(1)
-    expect(upgrade.navigate).toHaveBeenCalledWith('http://localhost:4173/')
+    expect(messageHandler).not.toBeNull()
+    messageHandler!({ data: { type: 'OTHER' } })
+    expect(skipWaiting).not.toHaveBeenCalled()
+    messageHandler!({ data: { type: 'SKIP_WAITING' } })
+    expect(skipWaiting).toHaveBeenCalledTimes(1)
+
+    expect(activateHandler).not.toBeNull()
+    activateHandler!({
+      waitUntil(p) {
+        pending = p
+      },
+    })
+    await pending
+
+    expect(deletedUrls).toEqual(['olir-audio-v1:https://olir.example/audio/manifest.json'])
+    expect(navigate).not.toHaveBeenCalled()
+  })
+
+  it('precaches audio/manifest.json and sets no-cache vs immutable HTTP Cache-Control headers', () => {
+    expect(PRECACHE_GLOB_PATTERNS).toContain('audio/manifest.json')
+    expect(resolveHttpCacheControlHeader('/')).toBe('no-cache')
+    expect(resolveHttpCacheControlHeader('/index.html')).toBe('no-cache')
+    expect(resolveHttpCacheControlHeader('/sw.js')).toBe('no-cache')
+    expect(resolveHttpCacheControlHeader('/sw-lifecycle.js')).toBe('no-cache')
+    expect(resolveHttpCacheControlHeader('/manifest.webmanifest')).toBe('no-cache')
+    expect(resolveHttpCacheControlHeader('/audio/manifest.json')).toBe('no-cache')
+    expect(resolveHttpCacheControlHeader('/assets/index-2iOgYqZc.js')).toBe(
+      'public, max-age=31536000, immutable',
+    )
+    expect(resolveHttpCacheControlHeader('/assets/index-Bq98SIs-.css')).toBe(
+      'public, max-age=31536000, immutable',
+    )
+    expect(resolveHttpCacheControlHeader('/audio/ta/calib_done.mp3')).toBeNull()
+  })
+
+  it('checks SW updates on visibilitychange, online, and periodic timer with cooldown and single-fire reload', async () => {
+    let clockMs = 1_000_000
+    const docListeners = new Map<string, Set<() => void>>()
+    const winListeners = new Map<string, Set<() => void>>()
+    const swListeners = new Map<string, Set<() => void>>()
+    const regListeners = new Map<string, Set<() => void>>()
+    const intervals: Array<() => void> = []
+    let visibilityState: DocumentVisibilityState = 'visible'
+
+    const waitingWorker = {
+      state: 'installed',
+      postMessage: vi.fn(),
+    }
+    const updateMock = vi.fn(async () => {})
+    const registration = {
+      waiting: null as typeof waitingWorker | null,
+      installing: null,
+      update: updateMock,
+      addEventListener(type: string, cb: () => void) {
+        if (!regListeners.has(type)) regListeners.set(type, new Set())
+        regListeners.get(type)!.add(cb)
+      },
+      removeEventListener(type: string, cb: () => void) {
+        regListeners.get(type)?.delete(cb)
+      },
+    }
+
+    const onUpdateReady = vi.fn()
+    const reloadPage = vi.fn()
+    let capturedOnNeedReload: (() => void) | undefined
+
+    const audioDeletes: string[] = []
+    const cacheStorage: CacheStorageLike = {
+      async keys() {
+        return [AUDIO_CACHE_NAME]
+      },
+      async delete() {
+        return false
+      },
+      async open() {
+        return {
+          async match() {
+            return undefined
+          },
+          async put() {},
+          async delete(req) {
+            audioDeletes.push(typeof req === 'string' ? req : req.toString())
+            return true
+          },
+        }
+      },
+    }
+
+    const ctrl = initPwaServiceWorker({
+      isProd: true,
+      now: () => clockMs,
+      updateCheckCooldownMs: 60_000,
+      periodicUpdateIntervalMs: 300_000,
+      reloadPage,
+      cacheStorage,
+      fetchImpl: vi.fn(async () => new Response('ok', { status: 200 })) as typeof fetch,
+      navigatorLike: {
+        onLine: true,
+        serviceWorker: {
+          controller: {},
+          ready: Promise.resolve(),
+          addEventListener(type, cb) {
+            if (!swListeners.has(type)) swListeners.set(type, new Set())
+            swListeners.get(type)!.add(cb)
+          },
+          removeEventListener(type, cb) {
+            swListeners.get(type)?.delete(cb)
+          },
+        },
+      },
+      documentLike: {
+        get visibilityState() {
+          return visibilityState
+        },
+        addEventListener(type, cb) {
+          if (!docListeners.has(type)) docListeners.set(type, new Set())
+          docListeners.get(type)!.add(cb)
+        },
+        removeEventListener(type, cb) {
+          docListeners.get(type)?.delete(cb)
+        },
+      },
+      windowLike: {
+        addEventListener(type, cb) {
+          if (!winListeners.has(type)) winListeners.set(type, new Set())
+          winListeners.get(type)!.add(cb)
+        },
+        removeEventListener(type, cb) {
+          winListeners.get(type)?.delete(cb)
+        },
+        setInterval(fn) {
+          intervals.push(fn as () => void)
+          return intervals.length as unknown as ReturnType<typeof setInterval>
+        },
+        clearInterval() {},
+      },
+      registerImpl: (opts) => {
+        capturedOnNeedReload = opts?.onNeedReload
+        opts?.onRegisteredSW?.('/sw.js', registration)
+        return vi.fn(async () => {})
+      },
+      onUpdateReady,
+    })
+
+    await new Promise((r) => setTimeout(r, 15))
+    expect(audioDeletes).toContain('/audio/manifest.json')
+
+    // Foreground visibilitychange triggers an update check once cooldown allows.
+    visibilityState = 'hidden'
+    for (const cb of docListeners.get('visibilitychange') ?? []) cb()
+    expect(updateMock).not.toHaveBeenCalled()
+
+    visibilityState = 'visible'
+    for (const cb of docListeners.get('visibilitychange') ?? []) cb()
+    await Promise.resolve()
+    expect(updateMock).toHaveBeenCalledTimes(1)
+
+    // Immediate online event inside 60s cooldown is throttled.
+    for (const cb of winListeners.get('online') ?? []) cb()
+    expect(updateMock).toHaveBeenCalledTimes(1)
+
+    // After cooldown expires, online event checks again and discovers waiting worker.
+    clockMs += 65_000
+    registration.waiting = waitingWorker
+    for (const cb of winListeners.get('online') ?? []) cb()
+    await new Promise((r) => setTimeout(r, 10))
+    expect(updateMock).toHaveBeenCalledTimes(2)
+    expect(onUpdateReady).toHaveBeenCalledTimes(1)
+
+    // Reload MUST NOT happen before user clicks Update OLIR.
+    capturedOnNeedReload?.()
+    for (const cb of swListeners.get('controllerchange') ?? []) cb()
+    expect(reloadPage).not.toHaveBeenCalled()
+
+    // Periodic timer also triggers once cooldown expires.
+    clockMs += 305_000
+    intervals[0]?.()
+    await Promise.resolve()
+    expect(updateMock).toHaveBeenCalledTimes(3)
+
+    // User accepts update -> SKIP_WAITING posted, then both callbacks fire -> reload runs strictly once.
+    await ctrl.applyUpdate()
+    expect(waitingWorker.postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' })
+    capturedOnNeedReload?.()
+    for (const cb of swListeners.get('controllerchange') ?? []) cb()
+    expect(reloadPage).toHaveBeenCalledTimes(1)
+
+    ctrl.dispose()
   })
 })
 

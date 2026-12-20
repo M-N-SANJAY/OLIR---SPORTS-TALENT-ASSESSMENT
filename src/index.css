@@ -726,6 +726,16 @@ html[data-theme='light'] .seg-pill.active {
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
+  border-color: var(--accent-coral-border);
+  background: var(--bg-elevated);
+  color: var(--ink-strong);
+  font-weight: 600;
+}
+
+.pwa-update-btn {
+  min-height: 36px;
+  padding: 6px 14px;
+  white-space: nowrap;
 }
 
 /* =====================================================================
@@ -4761,8 +4771,13 @@ html[lang='ta'] .mobile-nav-label {
 }
 
 /* Responsive Overrides for New 5-Destination Shell & Immersive Live Studio */
+.topbar-audio-label {
+  white-space: nowrap;
+}
+
 @media (max-width: 1120px) {
-  .topbar-shield-text {
+  .topbar-shield-text,
+  .topbar-audio-label {
     display: none;
   }
 }

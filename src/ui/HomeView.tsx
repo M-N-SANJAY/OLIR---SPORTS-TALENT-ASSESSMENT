@@ -13,6 +13,7 @@ import {
   IconCamera,
   IconRejectDiamond,
   IconShield,
+  IconVolume,
 } from './Icons'
 import { SetupGuideSvg } from './SetupGuideSvg'
 
@@ -20,6 +21,7 @@ interface HomeViewProps {
   profile: AthleteProfile | null
   sessions: readonly StoredWorkoutSession<ExerciseAttemptBase>[]
   isWorkoutLive: boolean
+  muted?: boolean
   lang: Language
   dict: TranslationDictionary
   onStartSetup: (exerciseId: ExerciseId) => void
@@ -28,6 +30,7 @@ interface HomeViewProps {
   onOpenAnalytics: () => void
   onOpenSettings: () => void
   onReturnToLive: () => void
+  onPlayVoiceGuide?: () => void
 }
 
 function getExerciseLabel(id: string, dict: TranslationDictionary): string {
@@ -44,6 +47,7 @@ export function HomeView({
   profile,
   sessions,
   isWorkoutLive,
+  muted = false,
   lang,
   dict,
   onStartSetup,
@@ -52,6 +56,7 @@ export function HomeView({
   onOpenAnalytics,
   onOpenSettings,
   onReturnToLive,
+  onPlayVoiceGuide,
 }: HomeViewProps) {
   const overview = useMemo(() => computeAthleteOverviewStats(sessions), [sessions])
   const prs = useMemo(() => computePersonalRecords(sessions), [sessions])
@@ -100,6 +105,17 @@ export function HomeView({
               <IconShield size={12} />
               <span>{dict.home.localOnlyShort}</span>
             </span>
+            {onPlayVoiceGuide && (
+              <button
+                type="button"
+                className="chip-btn"
+                disabled={muted}
+                onClick={onPlayVoiceGuide}
+              >
+                <IconVolume size={14} />
+                <span>{dict.voiceUi.guideBtn}</span>
+              </button>
+            )}
           </div>
           <h1 className="home-headline">{dict.home.headline}</h1>
           <p className="home-subtitle">{dict.home.subtitle}</p>

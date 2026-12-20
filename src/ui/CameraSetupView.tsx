@@ -10,6 +10,7 @@ import {
   IconChevronDown,
   IconShield,
   IconUpload,
+  IconVolume,
 } from './Icons'
 import { SetupGuideSvg } from './SetupGuideSvg'
 
@@ -35,6 +36,7 @@ interface CameraSetupViewProps {
   onSelectCameraFacing: (facing: CameraFacingMode) => void
   onStartWebcam: () => void
   onSelectLocalVideo: (e: ChangeEvent<HTMLInputElement>) => void
+  onPlaySetupGuide?: () => void
 }
 
 function getExerciseLabel(id: ExerciseId, dict: TranslationDictionary): string {
@@ -59,6 +61,7 @@ export function CameraSetupView({
   onSelectCameraFacing,
   onStartWebcam,
   onSelectLocalVideo,
+  onPlaySetupGuide,
 }: CameraSetupViewProps) {
   const isSitup = exerciseId === 'situp'
   const isLoadingThis = loadingExercise && loadingTargetId === exerciseId
@@ -70,6 +73,17 @@ export function CameraSetupView({
           <IconArrowLeft size={15} />
           <span>{dict.setupPage.backToExercises}</span>
         </button>
+        {onPlaySetupGuide && (
+          <button
+            type="button"
+            className="chip-btn"
+            disabled={muted}
+            onClick={onPlaySetupGuide}
+          >
+            <IconVolume size={14} />
+            <span>{dict.voiceUi.listenSetupBtn}</span>
+          </button>
+        )}
         <span className="privacy-indicator setup-privacy-pill">
           <IconShield size={13} />
           <span>{dict.home.localOnlyShort}</span>

@@ -1,18 +1,46 @@
 import type { Language } from '../i18n/types'
-import { EarconKind, PRECOMPUTED_AUDIO_IDS, type CoachingCueId } from './phraseCatalog'
+import {
+  ALL_PRECOMPUTED_AUDIO_IDS,
+  CuePriority,
+  EarconKind,
+  type CoachingCueId,
+} from './phraseCatalog'
 
 export type VoiceAvailability = 'muted' | 'voice_ready' | 'tones_only'
 
-const precomputedSet = new Set<string>(PRECOMPUTED_AUDIO_IDS)
+export interface SpeakCueOptions {
+  priority?: CuePriority
+  cooldownMs?: number
+  enqueue?: boolean
+  fallbackEarcon?: EarconKind
+  nowMs?: number
+}
+
+interface ActivePlayback {
+  reqId: number
+  cueId: CoachingCueId
+  lang: Language
+  priority: CuePriority
+}
+
+interface QueuedCue {
+  cueId: CoachingCueId
+  text: string
+  lang: Language
+  options: SpeakCueOptions
+  priority: CuePriority
+}
+
+const precomputedSet = new Set<string>(ALL_PRECOMPUTED_AUDIO_IDS)
 
 /**
  * Zero-network offline-safe coaching audio engine.
- * Order of preference:
- *   1. Pre-generated local Sarvam Bulbul v4 Flash clip (/audio/{lang}/{cueId}.mp3) if present.
+ * Playback priority:
+ *   1. Bundled local MP3 clip (/audio/{lang}/{cueId}.mp3) listed in /audio/manifest.json.
  *   2. Guarded browser speechSynthesis — strictly requires a matching OS voice
- *      (e.g. voice.lang startsWith('ta')) so Windows en-US David/Zira never garbles Tamil.
- *   3. Crisp Web Audio API telemetry earcons (always available offline).
- * Live rep validation NEVER awaits or depends on this engine.
+ *      (e.g. voice.lang startsWith('ta')) so non-Tamil voices never garble Tamil.
+ *   3. Crisp Web Audio API earcons (always available offline).
+ * Live pose inference and rep validation NEVER await or depend on this engine.
  */
 export class AudioEngine {
   private muted: boolean
@@ -23,6 +51,11 @@ export class AudioEngine {
   private manifestClips: Record<Language, Set<string>> | null
   private manifestPromise: Promise<Record<Language, Set<string>> | null> | null
   private manifestFallbackMode: boolean
+  private activePlayback: ActivePlayback | null
+  private queuedCue: QueuedCue | null
+  private lastSpokenAtMs: Map<string, number>
+  private prewarmScheduled: boolean
+  private prewarmTimerId: ReturnType<typeof setTimeout> | null
 
   constructor(initialMuted = false) {
     this.muted = initialMuted
@@ -33,6 +66,11 @@ export class AudioEngine {
     this.manifestClips = null
     this.manifestPromise = null
     this.manifestFallbackMode = false
+    this.activePlayback = null
+    this.queuedCue = null
+    this.lastSpokenAtMs = new Map()
+    this.prewarmScheduled = false
+    this.prewarmTimerId = null
   }
 
   setMuted(muted: boolean): void {
@@ -71,7 +109,13 @@ export class AudioEngine {
     if (!ctx) return
 
     const now = ctx.currentTime
-    const playTone = (freq: number, start: number, dur: number, gainPeak: number, type: OscillatorType = 'sine') => {
+    const playTone = (
+      freq: number,
+      start: number,
+      dur: number,
+      gainPeak: number,
+      type: OscillatorType = 'sine',
+    ) => {
       const osc = ctx.createOscillator()
       const gain = ctx.createGain()
       osc.type = type
@@ -117,6 +161,28 @@ export class AudioEngine {
     }
   }
 
+  private scheduleOfflinePrewarm(taIds: string[]): void {
+    if (this.prewarmScheduled || taIds.length === 0) return
+    if (typeof window === 'undefined' || typeof caches === 'undefined') return
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return
+    this.prewarmScheduled = true
+    this.prewarmTimerId = setTimeout(() => {
+      this.prewarmTimerId = null
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return
+      void (async () => {
+        for (const id of taIds) {
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) break
+          try {
+            await fetch(`/audio/ta/${id}.mp3`)
+          } catch {
+            // Best-effort cache warm; never throw or interrupt assessments.
+            break
+          }
+        }
+      })()
+    }, 1800)
+  }
+
   private async loadManifest(): Promise<Record<Language, Set<string>> | null> {
     if (this.manifestClips !== null) return this.manifestClips
     if (this.manifestFallbackMode) return null
@@ -136,11 +202,15 @@ export class AudioEngine {
             this.manifestFallbackMode = true
             return null
           }
+          const taList = data.clips.ta.filter((x): x is string => typeof x === 'string')
           const clips: Record<Language, Set<string>> = {
             en: new Set(data.clips.en.filter((x): x is string => typeof x === 'string')),
-            ta: new Set(data.clips.ta.filter((x): x is string => typeof x === 'string')),
+            ta: new Set(taList),
           }
           this.manifestClips = clips
+          if (taList.length > 0) {
+            this.scheduleOfflinePrewarm(taList)
+          }
           return clips
         } catch {
           this.manifestFallbackMode = true
@@ -179,15 +249,19 @@ export class AudioEngine {
     }
   }
 
-  private speakWithBrowserFallback(text: string, lang: Language): void {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return
+  private speakWithBrowserFallback(
+    text: string,
+    lang: Language,
+    onDone: () => void,
+  ): boolean {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false
     const synth = window.speechSynthesis
     const voices = synth.getVoices()
     const targetPrefix = lang === 'ta' ? 'ta' : 'en'
     const matchedVoice = voices.find((v) => v.lang.toLowerCase().startsWith(targetPrefix))
 
-    // Strict guard: never feed Tamil script to an en-US Windows David/Zira voice.
-    if (lang === 'ta' && !matchedVoice) return
+    // Strict guard: never feed Tamil script to a non-Tamil OS voice.
+    if (lang === 'ta' && !matchedVoice) return false
 
     try {
       synth.cancel()
@@ -200,9 +274,13 @@ export class AudioEngine {
       }
       utter.rate = 1.05
       utter.volume = 0.9
+      utter.onend = onDone
+      utter.onerror = onDone
       synth.speak(utter)
+      return true
     } catch {
       // Ignore synthesis runtime errors — captions remain visible.
+      return false
     }
   }
 
@@ -224,8 +302,11 @@ export class AudioEngine {
   }
 
   private cancelActivePlayback(): void {
+    this.activePlayback = null
     if (this.currentAudio) {
       try {
+        this.currentAudio.onended = null
+        this.currentAudio.onerror = null
         this.currentAudio.pause()
         this.currentAudio.currentTime = 0
       } catch {
@@ -242,18 +323,54 @@ export class AudioEngine {
     }
   }
 
+  private finishActiveAndAdvance(reqId: number): void {
+    if (reqId !== this.speechRequestId) return
+    this.activePlayback = null
+    this.currentAudio = null
+    if (this.muted || !this.queuedCue) return
+    const next = this.queuedCue
+    this.queuedCue = null
+    this.startPlayback(next.cueId, next.text, next.lang, next.options)
+  }
+
   stopSpeech(): void {
     this.speechRequestId += 1
+    this.queuedCue = null
     this.cancelActivePlayback()
   }
 
-  speakCue(cueId: CoachingCueId, text: string, lang: Language): void {
-    if (this.muted || typeof window === 'undefined') return
+  private runFallback(
+    reqId: number,
+    text: string,
+    lang: Language,
+    fallbackEarcon?: EarconKind,
+  ): void {
+    const spoke = this.speakWithBrowserFallback(text, lang, () => {
+      this.finishActiveAndAdvance(reqId)
+    })
+    if (!spoke) {
+      if (fallbackEarcon) {
+        this.playEarcon(fallbackEarcon)
+      }
+      this.finishActiveAndAdvance(reqId)
+    }
+  }
+
+  private startPlayback(
+    cueId: CoachingCueId,
+    text: string,
+    lang: Language,
+    options: SpeakCueOptions,
+  ): void {
+    const priority = options.priority ?? CuePriority.FORM_CORRECTION
+    const nowMs = options.nowMs ?? Date.now()
     const reqId = ++this.speechRequestId
     this.cancelActivePlayback()
+    this.activePlayback = { reqId, cueId, lang, priority }
+    this.lastSpokenAtMs.set(`${lang}:${cueId}`, nowMs)
 
     if (!precomputedSet.has(cueId)) {
-      this.speakWithBrowserFallback(text, lang)
+      this.runFallback(reqId, text, lang, options.fallbackEarcon)
       return
     }
 
@@ -262,23 +379,92 @@ export class AudioEngine {
       const exists = await this.hasClip(lang, cueId)
       if (this.muted || reqId !== this.speechRequestId) return
       if (exists) {
-        this.cancelActivePlayback()
         const audio = new Audio(url)
         this.currentAudio = audio
         audio.volume = 0.95
+        let handledFailure = false
+        const handleFailure = () => {
+          if (handledFailure || this.muted || reqId !== this.speechRequestId) return
+          handledFailure = true
+          audio.onended = null
+          audio.onerror = null
+          // Remove broken clip from in-memory manifest so repeated failures never occur.
+          if (this.manifestClips) {
+            this.manifestClips[lang].delete(cueId)
+          }
+          this.availabilityCache.set(url, false)
+          this.currentAudio = null
+          this.runFallback(reqId, text, lang, options.fallbackEarcon)
+        }
+        audio.onended = () => {
+          this.finishActiveAndAdvance(reqId)
+        }
+        audio.onerror = handleFailure
         try {
           await audio.play()
         } catch {
-          if (this.muted || reqId !== this.speechRequestId) return
-          this.speakWithBrowserFallback(text, lang)
+          handleFailure()
         }
       } else {
-        this.speakWithBrowserFallback(text, lang)
+        this.runFallback(reqId, text, lang, options.fallbackEarcon)
       }
     })()
   }
 
+  speakCue(
+    cueId: CoachingCueId,
+    text: string,
+    lang: Language,
+    options: SpeakCueOptions = {},
+  ): void {
+    if (this.muted || typeof window === 'undefined') return
+    const priority = options.priority ?? CuePriority.FORM_CORRECTION
+    const cooldownMs = options.cooldownMs ?? 0
+    const enqueue = options.enqueue ?? false
+    const nowMs = options.nowMs ?? Date.now()
+
+    // Duplicate suppression for the currently active cue (except countdown ticks).
+    if (
+      this.activePlayback &&
+      priority < CuePriority.COUNTDOWN &&
+      this.activePlayback.cueId === cueId &&
+      this.activePlayback.lang === lang
+    ) {
+      return
+    }
+
+    // Cooldown suppression for repeated identical cues (bypassed for countdowns).
+    if (cooldownMs > 0 && priority < CuePriority.COUNTDOWN) {
+      const prev = this.lastSpokenAtMs.get(`${lang}:${cueId}`)
+      if (prev !== undefined && nowMs - prev < cooldownMs) {
+        return
+      }
+    }
+
+    // Priority preemption and single-slot queue arbitration.
+    if (this.activePlayback) {
+      if (enqueue && priority <= this.activePlayback.priority) {
+        if (!this.queuedCue || priority >= this.queuedCue.priority) {
+          this.queuedCue = { cueId, text, lang, options, priority }
+        }
+        return
+      }
+      if (!enqueue && priority < this.activePlayback.priority) {
+        return
+      }
+      if (this.queuedCue && this.queuedCue.priority < priority) {
+        this.queuedCue = null
+      }
+    }
+
+    this.startPlayback(cueId, text, lang, { ...options, priority, nowMs })
+  }
+
   dispose(): void {
+    if (this.prewarmTimerId !== null) {
+      clearTimeout(this.prewarmTimerId)
+      this.prewarmTimerId = null
+    }
     this.stopSpeech()
     if (this.audioCtx) {
       void this.audioCtx.close().catch(() => {})

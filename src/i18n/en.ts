@@ -159,6 +159,30 @@ export const en: TranslationDictionary = {
     cue_situp_keep_feet_down: 'Keep your feet planted on the floor.',
     cue_situp_control_momentum: 'Control the rise without kipping.',
     cue_situp_return_supine: 'Lower your shoulders back down between reps.',
+    onboard_welcome:
+      'Welcome to OLIR sports assessment. Movements are tracked locally on your device.',
+    onboard_camera_guide:
+      'Place your phone about two meters away in good light and keep your full body in frame.',
+    setup_permission_guide:
+      'Allow camera access when prompted. Your video stays private on this device.',
+    setup_all_gates_ready: 'Camera framing looks good. Ready to calibrate.',
+    prep_squat_intro: 'Squat setup. Stand diagonally about two meters back with full body visible.',
+    prep_situp_intro:
+      'Sit-up setup. Place the camera low at your side and lie flat with knees bent.',
+    squat_encourage_steady: 'Nice rhythm. Keep going with controlled depth.',
+    situp_valid_rep: 'Valid sit-up counted.',
+    situp_encourage_steady: 'Strong control. Keep your hips and feet grounded.',
+    results_review_clean:
+      'Great clean set. Review your valid rep timeline and scorecard on screen.',
+    results_review_mixed:
+      'Set complete. Check your valid and rejected attempts to fine-tune your form.',
+    results_review_retry:
+      'Session saved. Review the feedback notes and try another set whenever ready.',
+  },
+  voiceUi: {
+    guideBtn: 'Voice Guide',
+    listenSetupBtn: 'Voice Guide',
+    summaryBtn: 'Voice Summary',
   },
   cameraErrors: {
     PERMISSION_DENIED:
@@ -439,8 +463,8 @@ export const en: TranslationDictionary = {
   cameraReleasedBackgroundNotice:
     'Camera was released while in the background. Your count and time are saved — tap Resume to reopen the camera.',
   cameraReacquiring: 'Reopening camera…',
-  pwaUpdateReady: 'A newer version of OLIR is ready.',
-  pwaUpdateBtn: 'Update App',
+  pwaUpdateReady: 'New OLIR version available',
+  pwaUpdateBtn: 'Update OLIR',
   outcomes: {
     ACCEPTED_REP: 'Accepted',
     REJECTED_REP: 'Rejected',

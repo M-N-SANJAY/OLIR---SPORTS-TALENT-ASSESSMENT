@@ -1,7 +1,7 @@
 # ஒளிர் (OLIR) — Conversation & Phase Handoff Record
 
-**Last Updated:** 2026-12-20 (Emergency 3-Hour Product Finish Sprint — Performance Editorial Lab UI, 5-Destination Shell, Immersive Live Studio & PNG Scorecard)  
-**Current Phase:** `Product Finish Sprint Complete (14 Test Suites, 138/138 Tests, 0 Lint Warnings/Errors, 27/27 Headless Chrome Probes Green, 0 HTTP 404s)`  
+**Last Updated:** 2026-12-20 (Sarvam AI Tamil Voice — 41 Generated MP3s + Safe User-Confirmed PWA Updates)  
+**Current Phase:** `Tamil Voice & Safe PWA Update Release Ready for GitHub Push (15 Test Suites, 145/145 Tests)`  
 **Canonical Workspace:** `C:\dev\olir`  
 **Workflow Mode:** One active developer, strictly sequential, zero parallel agents/subagents/swarms/worktrees.  
 **Official Brand & Typography:** **ஒளிர்** (Tamil) / **OLIR** (English/Latin) · **Anek Tamil Variable** (`@fontsource-variable/anek-tamil@5.3.1`) & **Anek Latin Variable** (`@fontsource-variable/anek-latin@5.3.1`), bundled locally via Vite for offline rendering.  
@@ -101,7 +101,17 @@
     - **Priority 0 Fixes — Dedicated Camera Setup & Immersive Live Assessment Studio (`src/ui/CameraSetupView.tsx`, `src/ui/LiveAssessmentStudio.tsx`):** Separated pre-flight Camera Setup from active Live Studio. On `360×800` Tamil mobile, `கேமராவைத் தொடங்கு` sits immediately under compact config pills (`y = 445–490px`, well above bottom nav at `737px`). Live Assessment runs full-viewport with global topbar & bottom nav completely hidden, one slim `48px` HUD topbar containing the single camera flip button and single authoritative status pill, zero duplicate floating cue/rep ring/FPS overlays, single docked coaching cue bar, `Camera Readiness` pinned visibly above the fold on `1366×768` (`bottom: 330px`), `Pause` & `Finish & Save` visible without scrolling on `1366×768` (`516px`), `390×844` (`605px`), and `360×800` TA (`682px`), and `Discard` gated by `<ConfirmDialog>`.
     - **Complete Product Experience & Priority 4 Enhancement:** Built `HomeView.tsx`, `ExerciseDiscoveryView.tsx` (Squat & Sit-up active; Push-up/Short Run/Sports Discovery/Leaderboards honestly badged `Planned`; Vertical Jump retired), `ProgressView.tsx` (`Analytics` + single-source filterable `History` ledger), `SettingsView.tsx` (EN/TA, theme, voice diagnostics, `Large Text` / `Reduced Motion` / `High-Contrast Borders` a11y toggles, honest device-local no-sync disclosure, local JSON backup export, `Delete All Local Data` modal), `src/analytics/milestones.ts` (real derived milestones & session highlights), and `src/ui/scorecardPoster.ts` (`1200×675` downloadable/shareable Scorecard PNG rendered with bundled Anek fonts). Streamlined `SessionResultsView.tsx` (removed duplicate History ledger & Delete button) and refactored `AthleteProfileView.tsx` (concise Name-first onboarding, valid-only Volume Ring, earned milestones, PB highlights, 3 recent sessions; mobile height reduced from `5,517px` to `2,279px` EN / `2,613px` TA).
     - **Strict Preservation:** Zero edits to protected engines/pipelines (`src/exercises/**`, `src/cv/**`, `src/workout/**`, `src/analytics/{sessionMetrics,athleteProfileAnalytics,repEvidenceViewModel}.ts`, `src/integrity/**`, `src/profile/**`, `src/storage/sessionStore.ts`, `src/pwa/**`, `src/coaching/**`, `public/**`, `index.html`, `vite.config.ts`, `package.json`, `scripts/**`, and all 13 pre-existing test suites). Added `tests/sprintFinishRouterAndMilestones.test.ts` (`3` tests).
-- **Current blocker:** None. **Next step before stage demo:** Brief 2-minute physical laptop webcam walkthrough (and optional Android Chrome check) to rehearse live squat acceptance + half-squat rejection + Scorecard PNG download.
+  - Milestone 21 (Secure Sarvam AI Tamil Voice Integration — Offline-First 41-Cue Pipeline):
+    - **Phrase Catalog & Natural Spoken Tamil (`src/coaching/phraseCatalog.ts`, `src/i18n/{types,en,ta}.ts`):** Preserved `PRECOMPUTED_AUDIO_IDS` (`27` cues) and added `EXTENDED_PRECOMPUTED_AUDIO_IDS` (`14` cues) for `ALL_PRECOMPUTED_AUDIO_IDS` (`41` total cues across onboarding, camera setup, assessment preparation, live squat, live sit-up, and results review) plus `voiceUi` labels with 100% EN/TA parity. Refined Tamil coaching copy into short conversational spoken Tamil; countdown clips use spoken words (`ஐந்து`..`ஒன்று`).
+    - **Hardened Node-Only Generator (`scripts/generate-sarvam-audio.mjs`):** Defaulted to `bulbul:v3` / speaker `ritu` (`bulbul:v4-flash` / `gokul_ta_narration` override via `SARVAM_MODEL`/`SARVAM_SPEAKER_TA`), `output_audio_codec: 'mp3'`, `speech_sample_rate: 22050`, `pace: 0.98`, omitted `enable_preprocessing` for `bulbul:v3` compatibility, added `target_language_code` → `language_code` 400/422 fallback, transient 429/5xx retry backoff, secret scrubbing, optional gitignored `.env.local`/`.env` loading via `process.loadEnvFile`, `process.exit(1)` when `SARVAM_API_KEY` is missing (leaving `manifest.json` unchanged), MP3 ID3/MPEG header & RIFF rejection validation, disk size verification before writing `public/audio/manifest.json`, and CLI entrypoint guard for Vitest imports. Zero frontend secrets or runtime Sarvam calls.
+    - **Offline-First Priority Audio Engine (`src/coaching/audioEngine.ts`):** Expanded to all `41` cues with backwards-compatible optional `SpeakCueOptions`, priority preemption, single-slot non-overlapping queue, active duplicate suppression, cooldowns (bypassed for `COUNTDOWN`), broken-MP3 manifest eviction with double-failure guard, fallback order (`bundled MP3` → `guarded matching OS speechSynthesis` → `local Web Audio earcons` → `on-screen captions`), and idle non-blocking Workbox `olir-audio-v1` cache prewarm for `/audio/ta/*.mp3`.
+    - **Real Event Triggers & Minimal Voice Controls (`src/App.tsx`, `src/ui/{HomeView,CameraSetupView,SessionResultsView}.tsx`, `src/index.css`):** Wired onboarding Voice Guide, Setup Voice Guide, protocol intro cues, calibration framing/ready cues, squat & sit-up valid/encouragement/fast-tempo/rejection/safety/tracking/countdown cues, queued results review summary + replay button, concise desktop topbar voice status label (hidden `< 1120px`), and clean speech cancellation on route changes (preserved across Finish→Results and Start→Setup), discard, cancel, restart, delete-all, and language toggle.
+    - **Asset Generation Status:** All **41** Tamil MP3 files (`2,419.17 KB` total, `0` invalid headers) are generated locally under `public/audio/ta/*.mp3` with `public/audio/manifest.json` set to `"generated": true`, `"model": "bulbul:v3"`, `"speakerTa": "ritu"`. Zero API keys exist in the repo or client bundle.
+  - Milestone 22 (Safe User-Confirmed PWA Update Lifecycle & Foreground Update Checks):
+    - **Revisioned Manifest Precaching (`src/pwa/pwaConfig.ts`, `vite.config.ts`):** Added `audio/manifest.json` to `PRECACHE_GLOB_PATTERNS` and excluded `/audio/manifest.json` from the 90-day `olir-audio-v1` `CacheFirst` runtime route so existing mobile installations immediately receive updated manifest revisions while keeping MP3s cached offline.
+    - **HTTP `Cache-Control` Policy (`src/pwa/pwaConfig.ts`, `vite.config.ts`):** Added `resolveHttpCacheControlHeader()` and `olirHttpCacheHeadersPlugin()` serving `Cache-Control: no-cache` on `/`, `/index.html`, `/sw.js`, `/sw-lifecycle.js`, `/manifest.webmanifest`, and `/audio/manifest.json`, and `public, max-age=31536000, immutable` on hashed `/assets/*`. No unverified hosting-provider config files were invented (`vercel.json` / `netlify.toml` absent).
+    - **User-Confirmed Activation & Zero Mid-Workout Reloads (`vite.config.ts`, `public/sw-lifecycle.js`, `src/pwa/registerPwa.ts`):** Switched `VitePWA` to `registerType: 'prompt'` + `skipWaiting: false`, replaced automatic `client.navigate()` with explicit `{ type: 'SKIP_WAITING' }` handling plus targeted eviction of stale `/audio/manifest.json` entries inside `olir-audio-*`, added throttled foreground update checks (`visibilitychange` → `visible`, `online`, 15-min periodic interval, 60s cooldown), single-fire user-gated reload (`controllerchange` + `onNeedReload`), and `"New OLIR version available"` / `"Update OLIR"` prompt (`src/i18n/{en,ta}.ts`, `src/App.tsx`, `src/ui/SettingsView.tsx`, `src/index.css`) suppressed during active sessions while preserving IndexedDB `olir-db`.
+- **Current blocker:** No external hosting provider is linked to `M-N-SANJAY/OLIR---SPORTS-TALENT-ASSESSMENT` (verified via GitHub API: `homepage=""`, `has_pages=false`, `deployments=[]`, `check_runs=[]`). Pushing to `origin/main` updates GitHub; external production hosting must be deployed or connected by the repository owner.
 - **Deferred / Retired features (preserved in `docs/REQUIREMENTS_TRACEABILITY.md`):** Vertical Jump (`REQ-015` — retired in Phase 6A after repeated real-video failures), Short Run (`REQ-017`), Push-up (planned final third tracker), Rule-based sports recommendations UI (`REQ-029`), Cloud Neon DB/sync, Leaderboards, Trainer review workflow, Sarvam audio generation.
 - **Known limitations:**
   - **Vertical Jump retired (Phase 6A):** Removed from active release after repeated failures on three real uploaded videos despite Phase 5.1 fixes. Historical commits remain in Git (`380d2f9`, `d9e316e`).
@@ -114,9 +124,9 @@
 
 ## 2. Automated Verification Log (Latest Run)
 
-- `npm run lint` (`oxlint`): **0 warnings and 0 errors** (78 files, 116 rules).
+- `npm run lint` (`oxlint`): **0 warnings and 0 errors** (79 files, 116 rules).
 - `npx tsc -b --noEmit` (via `npm run build`): **exit 0**.
-- `npm test` (`vitest run`): **14 test files, 138/138 passed**:
+- `npm test` (`vitest run`): **15 test files, 143/143 passed**:
   - `tests/uploadedVideoAnalysis.test.ts` (`19` tests — untouched)
   - `tests/situpEngine.test.ts` (`18` tests — untouched)
   - `tests/phaseBJudgingAndEvidence.test.ts` (`15` tests — untouched)
@@ -127,15 +137,17 @@
   - `tests/workoutLifecycleRegression.test.ts` (`9` tests — untouched)
   - `tests/readinessAndCoaching.test.ts` (`6` tests — untouched)
   - `tests/exerciseContract.test.ts` (`6` tests — untouched)
+  - `tests/sarvamTamilVoiceIntegration.test.ts` (`5` tests — new)
   - `tests/analyticsAndI18n.test.ts` (`4` tests — untouched, 100% EN/TA parity verified)
   - `tests/phase9UiAndVoice.test.ts` (`4` tests — untouched)
-  - `tests/phase1DesignSystemAndHygiene.test.ts` (`3` tests — untouched)
-  - `tests/sprintFinishRouterAndMilestones.test.ts` (`3` tests — new)
-- `npm run build` (`tsc -b && vite build`): **exit 0** (`vite v8.4.4`, 77 modules transformed, `PWA v2.0.0`, `mode generateSW`, `precache 18 entries (1138.16 KiB)`, `dist/manifest.webmanifest`, `dist/sw.js`, `dist/workbox-835c8c05.js`).
-  - `dist/assets/index-_ff-NoX4.js`: **`789.13 kB` raw | `220.12 kB` gzip**.
-  - `dist/assets/situpExerciseModule-BVEUe_1z.js`: **`57.71 kB` raw | `13.44 kB` gzip** (still code-split cleanly).
-  - `dist/assets/index-no0ygqbP.css`: **`78.74 kB` raw | `17.20 kB` gzip**.
+  - `tests/phase1DesignSystemAndHygiene.test.ts` (`3` tests — updated for generated/ungenerated manifest states)
+  - `tests/sprintFinishRouterAndMilestones.test.ts` (`3` tests — untouched)
+- `npm run build` (`tsc -b && vite build`): **exit 0** (`vite v8.4.4`, 77 modules transformed, `PWA v2.0.0`, `mode generateSW`, `precache 18 entries (1148.83 KiB)`, `dist/manifest.webmanifest`, `dist/sw.js`, `dist/workbox-835c8c05.js`).
+  - `dist/assets/index-2iOgYqZc.js`: **`800.00 kB` raw | `222.73 kB` gzip**.
+  - `dist/assets/situpExerciseModule-Bj52E8Br.js`: **`57.71 kB` raw | `13.44 kB` gzip** (still code-split cleanly).
+  - `dist/assets/index-Bq98SIs-.css`: **`78.80 kB` raw | `17.21 kB` gzip**.
   - **Zero** `verticalJumpExerciseModule-*.js` chunk emitted.
+- `dist/` security scan (`SARVAM_API_KEY`, `VITE_SARVAM`, `api-subscription-key`, `api.sarvam.ai`, `sarvam.ai`): **`DIST_SCAN=CLEAN`**.
 - Headless Chrome verification (`verify-sprint.mjs` against `dist/`, 27 probes across `360×800` TA, `390×844` EN, `412×915`, `1366×768`, `1440×900`, Dark & Light, Empty/Populated/Live/Discard Dialog, IDB persistence across reload, PWA `manifest.webmanifest` + `sw.js` HTTP 200): **`overflows: []`, `consoleEvents: []`, `networkFailures: []`, `httpErrors: []`**. Visual fixes applied & re-verified on `03`, `08`, `13`, `19`, `20`, `21`, plus empty states `00a`–`00d`.
 - **Physical-device note:** Headless Chrome fake-webcam and 27-probe viewport QA are complete, but final live human webcam rehearsal on laptop Chrome and physical Samsung Galaxy M15 touch/camera check remain recommended before stage pitch.
 - `squat-stable-e9c1b18` tag verified unchanged at `e9c1b18e74ee7815c6bfc308e67556b062886178`.
@@ -233,7 +245,7 @@ Measured directly from `dist/` after `npm run build` (`vite v8.4.4`) using Node 
 # Re-copy MediaPipe WASM & download lite model (if public/mediapipe/ is absent)
 npm run setup:mediapipe
 
-# Pre-generate Sarvam Bulbul v4 Flash TA/EN audio clips locally (never commit key)
+# Pre-generate Sarvam Bulbul v3 (ritu) 41 Tamil coaching MP3s locally (never commit key)
 $env:SARVAM_API_KEY="YOUR_LOCAL_KEY"; npm run generate:audio
 
 # Run automated tests, lint, and production demo server (recommended for i3-10110U)

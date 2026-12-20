@@ -1,5 +1,5 @@
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import {
   AUDIO_CACHE_NAME,
@@ -8,8 +8,39 @@ import {
   OLIR_PWA_MANIFEST,
   PRECACHE_GLOB_IGNORES,
   PRECACHE_GLOB_PATTERNS,
+  resolveHttpCacheControlHeader,
   VITE_HASHED_ASSET_PATTERN,
 } from './src/pwa/pwaConfig.ts'
+
+function olirHttpCacheHeadersPlugin(): Plugin {
+  const attachMiddleware = (server: {
+    middlewares: {
+      use: (
+        fn: (
+          req: { url?: string },
+          res: { setHeader: (name: string, value: string) => void },
+          next: () => void,
+        ) => void,
+      ) => void
+    }
+  }) => {
+    server.middlewares.use((req, res, next) => {
+      const rawUrl = req.url ?? '/'
+      const pathname = rawUrl.split('?')[0] || '/'
+      const header = resolveHttpCacheControlHeader(pathname)
+      if (header) {
+        res.setHeader('Cache-Control', header)
+      }
+      next()
+    })
+  }
+
+  return {
+    name: 'olir-http-cache-headers',
+    configureServer: attachMiddleware,
+    configurePreviewServer: attachMiddleware,
+  }
+}
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -20,9 +51,6 @@ export default defineConfig({
   preview: {
     port: 4173,
     strictPort: true,
-    headers: {
-      'Cache-Control': 'no-cache',
-    },
   },
   devtools: {
     // Remove this `apply` property to enable devtools for build as well
@@ -30,8 +58,9 @@ export default defineConfig({
   },
   plugins: [
     react(),
+    olirHttpCacheHeadersPlugin(),
     VitePWA({
-      registerType: 'autoUpdate',
+      registerType: 'prompt',
       injectRegister: false,
       manifestFilename: 'manifest.webmanifest',
       includeManifestIcons: false,
@@ -46,7 +75,7 @@ export default defineConfig({
         importScripts: ['sw-lifecycle.js'],
         cleanupOutdatedCaches: true,
         clientsClaim: true,
-        skipWaiting: true,
+        skipWaiting: false,
         navigateFallback: 'index.html',
         navigateFallbackDenylist: [...NAVIGATE_FALLBACK_DENYLIST],
         dontCacheBustURLsMatching: VITE_HASHED_ASSET_PATTERN,
@@ -66,7 +95,8 @@ export default defineConfig({
             },
           },
           {
-            urlPattern: ({ url }) => url.pathname.startsWith('/audio/'),
+            urlPattern: ({ url }) =>
+              url.pathname.startsWith('/audio/') && url.pathname !== '/audio/manifest.json',
             handler: 'CacheFirst',
             options: {
               cacheName: AUDIO_CACHE_NAME,

@@ -54,3 +54,25 @@ export const PRECOMPUTED_AUDIO_IDS: readonly CoachingCueId[] = [
   'cue_situp_control_momentum',
   'cue_situp_return_supine',
 ] as const
+
+export const EXTENDED_PRECOMPUTED_AUDIO_IDS: readonly CoachingCueId[] = [
+  'valid_parallel',
+  'valid_below_parallel',
+  'onboard_welcome',
+  'onboard_camera_guide',
+  'setup_permission_guide',
+  'setup_all_gates_ready',
+  'prep_squat_intro',
+  'prep_situp_intro',
+  'squat_encourage_steady',
+  'situp_valid_rep',
+  'situp_encourage_steady',
+  'results_review_clean',
+  'results_review_mixed',
+  'results_review_retry',
+] as const
+
+export const ALL_PRECOMPUTED_AUDIO_IDS: readonly CoachingCueId[] = [
+  ...PRECOMPUTED_AUDIO_IDS,
+  ...EXTENDED_PRECOMPUTED_AUDIO_IDS,
+] as const

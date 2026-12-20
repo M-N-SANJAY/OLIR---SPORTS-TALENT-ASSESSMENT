@@ -155,6 +155,16 @@ function cueForRejection(reason: RepReasonCode): CoachingCueId {
   }
 }
 
+function pickResultsReviewCue(
+  session: StoredWorkoutSession<ExerciseAttemptBase>,
+): CoachingCueId {
+  const valid = session.metrics.validReps
+  const invalid = session.metrics.invalidReps
+  if (valid > 0 && invalid === 0) return 'results_review_clean'
+  if (valid > 0 && invalid > 0) return 'results_review_mixed'
+  return 'results_review_retry'
+}
+
 function getInitialTheme(): ThemeMode {
   if (typeof window === 'undefined') return 'dark'
   try {
@@ -269,6 +279,7 @@ export default function App() {
   const [cameraReacquiring, setCameraReacquiring] = useState(false)
   const [videoAspect, setVideoAspect] = useState<'portrait' | 'landscape'>('landscape')
   const [pwaUpdateReady, setPwaUpdateReady] = useState(false)
+  const [pwaUpdating, setPwaUpdating] = useState(false)
   const pwaCtrlRef = useRef<PwaController | null>(null)
 
   const [pendingVideoFile, setPendingVideoFile] = useState<File | null>(null)
@@ -290,6 +301,8 @@ export default function App() {
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
 
   const pendingVideoRef = useRef<File | null>(null)
+  const preserveSpeechOnNavRef = useRef(false)
+  const lastCalibPromptEpochRef = useRef(-1)
   useEffect(() => {
     pendingVideoRef.current = pendingVideoFile
   }, [pendingVideoFile])
@@ -310,6 +323,18 @@ export default function App() {
       setPendingLeaveTarget(next)
     },
   })
+
+  const prevRouteNameRef = useRef<OlirRoute['name']>(route.name)
+  useEffect(() => {
+    const prev = prevRouteNameRef.current
+    prevRouteNameRef.current = route.name
+    if (prev === route.name) return
+    if (preserveSpeechOnNavRef.current) {
+      preserveSpeechOnNavRef.current = false
+      return
+    }
+    audioEngine.stopSpeech()
+  }, [route.name, audioEngine])
 
   const dict = lang === 'ta' ? ta : en
 
@@ -637,14 +662,22 @@ export default function App() {
     setSelectedSession(saved)
 
     audioEngine.playEarcon(EarconKind.SESSION_DONE)
-    audioEngine.speakCue('session_complete', dict.cues.session_complete, lang)
+    audioEngine.speakCue('session_complete', dict.cues.session_complete, lang, {
+      priority: CuePriority.COMPLETION,
+    })
+    const reviewCue = pickResultsReviewCue(saved)
+    audioEngine.speakCue(reviewCue, dict.cues[reviewCue], lang, {
+      priority: CuePriority.IDLE,
+      enqueue: true,
+    })
 
     setPendingVideoFile(null)
     setCameraReacquiring(false)
     setActiveCue(null)
     setPendingLeaveTarget(null)
+    preserveSpeechOnNavRef.current = true
     navigate({ name: 'results', sessionId: saved.sessionId }, { bypassGuard: true })
-  }, [athleteName, audioEngine, controller, dict.cues.session_complete, lang, navigate, wakeLock])
+  }, [athleteName, audioEngine, controller, dict.cues, lang, navigate, wakeLock])
 
   // Hold Screen Wake Lock only while an active visible webcam workout is running.
   const wakeLockWanted =
@@ -721,7 +754,9 @@ export default function App() {
       if (res.countdownSec !== null) {
         const cueKey = `countdown_${res.countdownSec}` as CoachingCueId
         audioEngine.playEarcon(EarconKind.COUNTDOWN_TICK)
-        audioEngine.speakCue(cueKey, dict.cues[cueKey], lang)
+        audioEngine.speakCue(cueKey, dict.cues[cueKey], lang, {
+          priority: CuePriority.COUNTDOWN,
+        })
         setActiveCue({
           primaryText: dict.cues[cueKey],
           secondaryReason: null,
@@ -789,7 +824,9 @@ export default function App() {
 
         if (res.newlyCalibrated) {
           audioEngine.playEarcon(EarconKind.CALIBRATED)
-          audioEngine.speakCue('situp_calib_done', dict.cues.situp_calib_done, lang)
+          audioEngine.speakCue('situp_calib_done', dict.cues.situp_calib_done, lang, {
+            priority: CuePriority.CALIBRATION,
+          })
           setActiveCue({
             primaryText: dict.cues.situp_calib_done,
             secondaryReason: null,
@@ -807,12 +844,38 @@ export default function App() {
                 : EarconKind.VALID_REP,
             )
             if (ev.tempoNote === 'FAST_TEMPO') {
+              const arb = arbiter.evaluate(
+                {
+                  cueId: 'cue_situp_control_momentum',
+                  priority: CuePriority.FORM_CORRECTION,
+                  timestampMs: nowPerf,
+                  isFormCorrection: true,
+                },
+                { trackingConfident: res.step.confidence >= 0.5 },
+              )
               setActiveCue({
                 primaryText: dict.repFastTempoNote,
                 secondaryReason: dict.situpReasons[ev.reasonCode],
                 tone: 'info',
               })
+              if (arb) {
+                audioEngine.speakCue(
+                  'cue_situp_control_momentum',
+                  dict.cues.cue_situp_control_momentum,
+                  lang,
+                  { priority: CuePriority.FORM_CORRECTION, cooldownMs: 3500 },
+                )
+              }
             } else {
+              const validCountNow = controller.getState().validReps
+              const positiveCue: CoachingCueId =
+                validCountNow > 0 && validCountNow % 3 === 0
+                  ? 'situp_encourage_steady'
+                  : 'situp_valid_rep'
+              audioEngine.speakCue(positiveCue, dict.cues[positiveCue], lang, {
+                priority: CuePriority.POSITIVE,
+                cooldownMs: 1200,
+              })
               setActiveCue({
                 primaryText: dict.situpReasons[ev.reasonCode],
                 secondaryReason: null,
@@ -837,7 +900,12 @@ export default function App() {
               secondaryReason: `${dict.cueRejectedPrefix}: ${dict.situpReasons[ev.reasonCode]}`,
               tone: 'rejected',
             })
-            if (arb) audioEngine.speakCue(cueId, dict.cues[cueId], lang)
+            if (arb) {
+              audioEngine.speakCue(cueId, dict.cues[cueId], lang, {
+                priority: CuePriority.FORM_CORRECTION,
+                cooldownMs: 2500,
+              })
+            }
           } else {
             audioEngine.playEarcon(EarconKind.TRACKING_PAUSE)
             setActiveCue({
@@ -861,10 +929,38 @@ export default function App() {
               secondaryReason: null,
               tone: 'caution',
             })
-            if (arb) audioEngine.speakCue(cueId, dict.cues[cueId], lang)
+            if (arb) {
+              audioEngine.speakCue(cueId, dict.cues[cueId], lang, {
+                priority: CuePriority.SAFETY_FRAME,
+                cooldownMs: 4500,
+              })
+            }
           }
         } else if (res.step.phase === SitupPhase.SUPINE_CALIBRATING) {
           const reason = situpMeas?.calibrationBlockReason ?? null
+          if (reason === 'KNEES_NOT_BENT' || reason === 'FEET_NOT_GROUNDED') {
+            const arb = arbiter.evaluate(
+              { cueId: 'situp_calib_knees', priority: CuePriority.CALIBRATION, timestampMs: nowPerf },
+              { trackingConfident: true },
+            )
+            if (arb) {
+              audioEngine.speakCue('situp_calib_knees', dict.cues.situp_calib_knees, lang, {
+                priority: CuePriority.CALIBRATION,
+                cooldownMs: 5000,
+                fallbackEarcon: EarconKind.TRACKING_PAUSE,
+              })
+            }
+          } else if (!reason && lastCalibPromptEpochRef.current !== frameEpoch) {
+            lastCalibPromptEpochRef.current = frameEpoch
+            audioEngine.speakCue('setup_all_gates_ready', dict.cues.setup_all_gates_ready, lang, {
+              priority: CuePriority.CALIBRATION,
+              cooldownMs: 4000,
+            })
+            audioEngine.speakCue('situp_calib_ready', dict.cues.situp_calib_ready, lang, {
+              priority: CuePriority.IDLE,
+              enqueue: true,
+            })
+          }
           setActiveCue({
             primaryText: reason
               ? dict.situpCalibrationBlockReasons[reason]
@@ -888,7 +984,12 @@ export default function App() {
             secondaryReason: null,
             tone: 'info',
           })
-          if (arb) audioEngine.speakCue(cueId, dict.cues[cueId], lang)
+          if (arb) {
+            audioEngine.speakCue(cueId, dict.cues[cueId], lang, {
+              priority: CuePriority.TRACKING,
+              cooldownMs: 4500,
+            })
+          }
         }
 
         return overlayStep
@@ -898,7 +999,9 @@ export default function App() {
 
       if (res.newlyCalibrated) {
         audioEngine.playEarcon(EarconKind.CALIBRATED)
-        audioEngine.speakCue('calib_done', dict.cues.calib_done, lang)
+        audioEngine.speakCue('calib_done', dict.cues.calib_done, lang, {
+          priority: CuePriority.CALIBRATION,
+        })
         setActiveCue({
           primaryText: dict.cues.calib_done,
           secondaryReason: null,
@@ -930,8 +1033,24 @@ export default function App() {
               secondaryReason: dict.repFastTempoNote,
               tone: 'info',
             })
-            if (arb) audioEngine.speakCue('cue_slow_down', dict.cues.cue_slow_down, lang)
+            if (arb) {
+              audioEngine.speakCue('cue_slow_down', dict.cues.cue_slow_down, lang, {
+                priority: CuePriority.FORM_CORRECTION,
+                cooldownMs: 3500,
+              })
+            }
           } else {
+            const validCountNow = controller.getState().validReps
+            const positiveCue: CoachingCueId =
+              validCountNow > 0 && validCountNow % 3 === 0
+                ? 'squat_encourage_steady'
+                : ev.reasonCode === RepReasonCode.VALID_BELOW_PARALLEL
+                  ? 'valid_below_parallel'
+                  : 'valid_parallel'
+            audioEngine.speakCue(positiveCue, dict.cues[positiveCue], lang, {
+              priority: CuePriority.POSITIVE,
+              cooldownMs: 1200,
+            })
             setActiveCue({
               primaryText: dict.reasons[ev.reasonCode],
               secondaryReason: null,
@@ -956,7 +1075,12 @@ export default function App() {
             secondaryReason: `${dict.cueRejectedPrefix}: ${dict.reasons[ev.reasonCode]}`,
             tone: 'rejected',
           })
-          if (arb) audioEngine.speakCue(cueId, dict.cues[cueId], lang)
+          if (arb) {
+            audioEngine.speakCue(cueId, dict.cues[cueId], lang, {
+              priority: CuePriority.FORM_CORRECTION,
+              cooldownMs: 2500,
+            })
+          }
         } else {
           audioEngine.playEarcon(EarconKind.TRACKING_PAUSE)
           setActiveCue({
@@ -980,9 +1104,25 @@ export default function App() {
             secondaryReason: null,
             tone: 'caution',
           })
-          if (arb) audioEngine.speakCue(cueId, dict.cues[cueId], lang)
+          if (arb) {
+            audioEngine.speakCue(cueId, dict.cues[cueId], lang, {
+              priority: CuePriority.SAFETY_FRAME,
+              cooldownMs: 4500,
+            })
+          }
         }
       } else if (step.phase === SquatPhase.CALIBRATING) {
+        if (lastCalibPromptEpochRef.current !== frameEpoch) {
+          lastCalibPromptEpochRef.current = frameEpoch
+          audioEngine.speakCue('setup_all_gates_ready', dict.cues.setup_all_gates_ready, lang, {
+            priority: CuePriority.CALIBRATION,
+            cooldownMs: 4000,
+          })
+          audioEngine.speakCue('setup_ready', dict.cues.setup_ready, lang, {
+            priority: CuePriority.IDLE,
+            enqueue: true,
+          })
+        }
         setActiveCue({
           primaryText: dict.cues.setup_ready,
           secondaryReason: null,
@@ -1004,7 +1144,12 @@ export default function App() {
           secondaryReason: null,
           tone: 'info',
         })
-        if (arb) audioEngine.speakCue(cueId, dict.cues[cueId], lang)
+        if (arb) {
+          audioEngine.speakCue(cueId, dict.cues[cueId], lang, {
+            priority: CuePriority.TRACKING,
+            cooldownMs: 4500,
+          })
+        }
       }
 
       return step
@@ -1023,6 +1168,7 @@ export default function App() {
   )
 
   const handleStartWebcam = () => {
+    lastCalibPromptEpochRef.current = -1
     setPendingVideoFile(null)
     setEphemeralVideo(null)
     setCameraReacquiring(false)
@@ -1122,15 +1268,17 @@ export default function App() {
   )
 
   const handleUploadedVideoCancel = useCallback(() => {
+    audioEngine.stopSpeech()
     const exId = controller.getExerciseId()
     setPendingVideoFile(null)
     setActiveCue(null)
     setPendingLeaveTarget(null)
     showToast(dict.uploadCancelledToast)
     navigate({ name: 'setup', exerciseId: exId }, { bypassGuard: true })
-  }, [controller, dict.uploadCancelledToast, navigate, showToast])
+  }, [audioEngine, controller, dict.uploadCancelledToast, navigate, showToast])
 
   const performDiscardAndNavigate = (target: OlirRoute) => {
+    audioEngine.stopSpeech()
     void wakeLock.release()
     controller.stopWithoutSave(performance.now())
     setPendingVideoFile(null)
@@ -1155,6 +1303,7 @@ export default function App() {
   }
 
   const handleRecalibrate = () => {
+    lastCalibPromptEpochRef.current = -1
     controller.recalibrate(performance.now())
     const exId = controller.getExerciseId()
     setActiveCue({
@@ -1165,6 +1314,7 @@ export default function App() {
   }
 
   const handleRestartCount = () => {
+    lastCalibPromptEpochRef.current = -1
     audioEngine.stopSpeech()
     void wakeLock.release()
     controller.restartCount(Date.now(), performance.now())
@@ -1209,7 +1359,16 @@ export default function App() {
     showToast(dict.settingsPage.backupExportedToast)
   }
 
+  const handleApplyPwaUpdate = useCallback(() => {
+    const st = controller.getState()
+    if (st.source !== null || pendingVideoRef.current !== null || pwaUpdating) return
+    setPwaUpdating(true)
+    audioEngine.stopSpeech()
+    void pwaCtrlRef.current?.applyUpdate()
+  }, [audioEngine, controller, pwaUpdating])
+
   const handleConfirmDeleteAll = async () => {
+    audioEngine.stopSpeech()
     setDeleteDialogOpen(false)
     const nextGen = controller.getState().attemptGeneration + 1
     await clearAllLocalData(nextGen)
@@ -1220,6 +1379,51 @@ export default function App() {
     setProfile(null)
     setProfileSaveError(null)
     showToast(dict.deletedToast)
+  }
+
+  const handleOpenSetupWithVoice = (exId: ExerciseId) => {
+    const prepCue: CoachingCueId = exId === 'situp' ? 'prep_situp_intro' : 'prep_squat_intro'
+    preserveSpeechOnNavRef.current = true
+    navigate({ name: 'setup', exerciseId: exId })
+    audioEngine.speakCue(prepCue, dict.cues[prepCue], lang, {
+      priority: CuePriority.IDLE,
+      cooldownMs: 6000,
+    })
+  }
+
+  const handlePlayHomeVoiceGuide = () => {
+    if (muted) return
+    audioEngine.speakCue('onboard_welcome', dict.cues.onboard_welcome, lang, {
+      priority: CuePriority.IDLE,
+      cooldownMs: 1000,
+    })
+    audioEngine.speakCue('onboard_camera_guide', dict.cues.onboard_camera_guide, lang, {
+      priority: CuePriority.IDLE,
+      enqueue: true,
+    })
+  }
+
+  const handlePlaySetupVoiceGuide = () => {
+    if (muted) return
+    const prepCue: CoachingCueId =
+      controller.getExerciseId() === 'situp' ? 'prep_situp_intro' : 'prep_squat_intro'
+    audioEngine.speakCue('setup_permission_guide', dict.cues.setup_permission_guide, lang, {
+      priority: CuePriority.IDLE,
+      cooldownMs: 1000,
+    })
+    audioEngine.speakCue(prepCue, dict.cues[prepCue], lang, {
+      priority: CuePriority.IDLE,
+      enqueue: true,
+    })
+  }
+
+  const handlePlayResultsSummary = (session: StoredWorkoutSession<ExerciseAttemptBase>) => {
+    if (muted) return
+    const reviewCue = pickResultsReviewCue(session)
+    audioEngine.speakCue(reviewCue, dict.cues[reviewCue], lang, {
+      priority: CuePriority.IDLE,
+      cooldownMs: 1000,
+    })
   }
 
   const {
@@ -1347,6 +1551,13 @@ export default function App() {
               >
                 {!muted && <span className="utility-dot" aria-hidden="true" />}
                 {muted ? <IconVolumeOff size={15} /> : <IconVolume size={15} />}
+                <span className="topbar-audio-label">
+                  {muted
+                    ? dict.audioMuted
+                    : voiceAvailability === 'voice_ready'
+                      ? dict.audioOn
+                      : dict.audioTonesOnly}
+                </span>
               </button>
               <button
                 type="button"
@@ -1370,12 +1581,13 @@ export default function App() {
       {!inImmersiveView && (
         <main className="app-content">
           {pwaUpdateReady && !isWorkoutLive && (
-            <div className="notice-banner pwa-update-banner" role="status">
+            <div className="notice-banner pwa-update-banner" role="status" aria-live="polite">
               <span>{dict.pwaUpdateReady}</span>
               <button
                 type="button"
-                className="chip-btn active"
-                onClick={() => void pwaCtrlRef.current?.applyUpdate()}
+                className="btn-primary pwa-update-btn"
+                disabled={pwaUpdating}
+                onClick={handleApplyPwaUpdate}
               >
                 {dict.pwaUpdateBtn}
               </button>
@@ -1392,9 +1604,10 @@ export default function App() {
               profile={profile}
               sessions={sessions}
               isWorkoutLive={isWorkoutLive}
+              muted={muted}
               lang={lang}
               dict={dict}
-              onStartSetup={(exId) => navigate({ name: 'setup', exerciseId: exId })}
+              onStartSetup={handleOpenSetupWithVoice}
               onOpenExercises={() => navigate({ name: 'exercises' })}
               onOpenResults={(s) => {
                 setSelectedSession(s)
@@ -1408,13 +1621,14 @@ export default function App() {
                   exerciseId,
                 })
               }
+              onPlayVoiceGuide={handlePlayHomeVoiceGuide}
             />
           )}
 
           {route.name === 'exercises' && (
             <ExerciseDiscoveryView
               dict={dict}
-              onConfigureExercise={(exId) => navigate({ name: 'setup', exerciseId: exId })}
+              onConfigureExercise={handleOpenSetupWithVoice}
             />
           )}
 
@@ -1439,6 +1653,7 @@ export default function App() {
               onSelectCameraFacing={setCameraFacing}
               onStartWebcam={handleStartWebcam}
               onSelectLocalVideo={handleSelectLocalVideo}
+              onPlaySetupGuide={handlePlaySetupVoiceGuide}
             />
           )}
 
@@ -1467,6 +1682,8 @@ export default function App() {
               onOpenHistory={() => navigate({ name: 'progress', tab: 'history' })}
               onOpenAnalytics={() => navigate({ name: 'progress', tab: 'analytics' })}
               onNotify={showToast}
+              muted={muted}
+              onPlaySummary={handlePlayResultsSummary}
             />
           )}
 
@@ -1536,6 +1753,7 @@ export default function App() {
               a11y={a11y}
               sessionCount={sessions.length}
               pwaUpdateReady={pwaUpdateReady}
+              pwaUpdating={isWorkoutLive || pwaUpdating}
               dict={dict}
               onToggleLang={handleToggleLang}
               onToggleTheme={handleToggleTheme}
@@ -1543,7 +1761,7 @@ export default function App() {
               onUpdateA11y={setA11y}
               onExportBackup={handleExportLocalBackup}
               onRequestDeleteAll={() => setDeleteDialogOpen(true)}
-              onApplyPwaUpdate={() => void pwaCtrlRef.current?.applyUpdate()}
+              onApplyPwaUpdate={handleApplyPwaUpdate}
             />
           )}
         </main>

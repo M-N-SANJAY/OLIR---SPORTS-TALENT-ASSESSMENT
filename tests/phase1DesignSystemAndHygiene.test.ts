@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AudioEngine } from '../src/coaching/audioEngine'
@@ -76,7 +76,7 @@ describe('Phase 1 — Design system tokens, audio manifest, bilingual SVGs & rep
     expect(coarseBlock).toContain('.btn-danger')
   })
 
-  it('keeps demoSvg bilingual parity, removes dead Vite starter files, and ships empty audio manifest', () => {
+  it('keeps demoSvg bilingual parity, removes dead Vite starter files, and maintains valid audio manifest', () => {
     const enKeys = Object.keys(en.demoSvg).sort()
     const taKeys = Object.keys(ta.demoSvg).sort()
     expect(taKeys).toEqual(enKeys)
@@ -101,8 +101,21 @@ describe('Phase 1 — Design system tokens, audio manifest, bilingual SVGs & rep
       readFileSync(path.join(ROOT_DIR, 'public/audio/manifest.json'), 'utf8'),
     ) as { version: number; generated: boolean; clips: { en: string[]; ta: string[] } }
     expect(manifest.version).toBe(1)
-    expect(manifest.generated).toBe(false)
-    expect(manifest.clips.en).toEqual([])
-    expect(manifest.clips.ta).toEqual([])
+    if (!manifest.generated) {
+      expect(manifest.clips.en).toEqual([])
+      expect(manifest.clips.ta).toEqual([])
+    } else {
+      expect(manifest.clips.ta.length).toBeGreaterThanOrEqual(27)
+      for (const id of manifest.clips.ta) {
+        const clipPath = path.join(ROOT_DIR, 'public/audio/ta', `${id}.mp3`)
+        expect(existsSync(clipPath)).toBe(true)
+        expect(statSync(clipPath).size).toBeGreaterThan(256)
+      }
+      for (const id of manifest.clips.en) {
+        const clipPath = path.join(ROOT_DIR, 'public/audio/en', `${id}.mp3`)
+        expect(existsSync(clipPath)).toBe(true)
+        expect(statSync(clipPath).size).toBeGreaterThan(256)
+      }
+    }
   })
 })

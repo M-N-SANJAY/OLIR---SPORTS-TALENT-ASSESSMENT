@@ -20,6 +20,7 @@ import {
   IconAward,
   IconDownload,
   IconImage,
+  IconVolume,
 } from './Icons'
 import { RepTimelineSvg } from './RepTimelineSvg'
 import { exportScorecardPng } from './scorecardPoster'
@@ -230,6 +231,8 @@ interface SessionResultsViewProps {
   onOpenHistory: () => void
   onOpenAnalytics: () => void
   onNotify?: (message: string) => void
+  muted?: boolean
+  onPlaySummary?: (session: AnyStoredSession) => void
 }
 
 export function SessionResultsView({
@@ -245,6 +248,8 @@ export function SessionResultsView({
   onOpenHistory,
   onOpenAnalytics,
   onNotify,
+  muted = false,
+  onPlaySummary,
 }: SessionResultsViewProps) {
   const [exportingPng, setExportingPng] = useState(false)
 
@@ -330,6 +335,17 @@ export function SessionResultsView({
           )}
         </div>
         <div className="results-header-actions">
+          {session && !isFailedUpload && onPlaySummary && (
+            <button
+              type="button"
+              className="chip-btn"
+              disabled={muted}
+              onClick={() => onPlaySummary(session)}
+            >
+              <IconVolume size={14} />
+              <span>{dict.voiceUi.summaryBtn}</span>
+            </button>
+          )}
           <button type="button" className="btn-secondary" onClick={onOpenHistory}>
             {dict.resultsExtra.viewAllHistoryBtn} ({history.length})
           </button>

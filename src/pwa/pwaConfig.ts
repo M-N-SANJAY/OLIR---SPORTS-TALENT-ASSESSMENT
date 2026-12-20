@@ -18,7 +18,35 @@ export const NAVIGATE_FALLBACK_DENYLIST = [/^\/mediapipe\//, /^\/audio\//] as co
 
 export const PRECACHE_GLOB_PATTERNS = [
   '**/*.{js,css,html,svg,png,woff2,webmanifest}',
+  'audio/manifest.json',
 ] as const
+
+export const SW_UPDATE_CHECK_COOLDOWN_MS = 60_000
+export const SW_PERIODIC_UPDATE_INTERVAL_MS = 15 * 60_000
+
+export const NO_CACHE_ENTRY_PATHS = [
+  '/',
+  '/index.html',
+  '/sw.js',
+  '/sw-lifecycle.js',
+  '/manifest.webmanifest',
+  '/audio/manifest.json',
+] as const
+
+export function resolveHttpCacheControlHeader(pathname: string): string | null {
+  const cleanPath = (pathname.split('?')[0] || '/').replace(/\/{2,}/g, '/')
+  const normalized = cleanPath.startsWith('/') ? cleanPath : `/${cleanPath}`
+  if (
+    (NO_CACHE_ENTRY_PATHS as readonly string[]).includes(normalized) ||
+    normalized.endsWith('.html')
+  ) {
+    return 'no-cache'
+  }
+  if (VITE_HASHED_ASSET_PATTERN.test(normalized.replace(/^\/+/, ''))) {
+    return 'public, max-age=31536000, immutable'
+  }
+  return null
+}
 
 export const PRECACHE_GLOB_IGNORES = ['**/mediapipe/**'] as const
 
