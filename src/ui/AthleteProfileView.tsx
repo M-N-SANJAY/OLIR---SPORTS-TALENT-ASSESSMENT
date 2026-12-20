@@ -373,7 +373,10 @@ export function AthleteProfileView({
       </header>
 
       {/* Section 1: Identity & Inclusive Profile Setup / Editor */}
-      <section className="ap-card" aria-label={showEditor ? p.setupTitle : p.pageTitle}>
+      <section
+        className={profileLoading || showEditor ? 'ap-card' : undefined}
+        aria-label={showEditor ? p.setupTitle : p.pageTitle}
+      >
         {profileLoading ? (
           <p className="ap-muted">{p.loadingText}</p>
         ) : showEditor ? (
@@ -587,46 +590,155 @@ export function AthleteProfileView({
             </div>
           </form>
         ) : (
-          profile && (
-            <div className="ap-identity-view">
-              <div className="ap-identity-main">
-                <div className={`ap-avatar ap-avatar-lg ap-avatar-${profile.avatarAccent}`} aria-hidden="true">
-                  {initials}
-                </div>
-                <div className="ap-identity-copy">
-                  <h2 className="ap-athlete-name">{profile.displayName}</h2>
-                  <div className="ap-meta-row">
-                    {profile.location && <span className="ap-meta-item">{profile.location}</span>}
-                    {profile.ageRange && (
-                      <span className="ap-meta-item">{p.ageRangeOptions[profile.ageRange]}</span>
-                    )}
-                    {profile.genderOption && profile.genderOption !== 'prefer_not_to_say' && (
-                      <span className="ap-meta-item">
-                        {profile.genderOption === 'self_described' && profile.genderSelfDescription
-                          ? profile.genderSelfDescription
-                          : p.genderOptions[profile.genderOption]}
-                      </span>
-                    )}
+          profile && (() => {
+            const volTotal =
+              overview.squatValidReps + overview.situpValidReps + overview.totalInvalidReps
+            const volR = 52
+            const volC = 2 * Math.PI * volR
+            const squatLen = volTotal > 0 ? volC * (overview.squatValidReps / volTotal) : 0
+            const situpLen = volTotal > 0 ? volC * (overview.situpValidReps / volTotal) : 0
+            const invalidLen = volTotal > 0 ? volC * (overview.totalInvalidReps / volTotal) : 0
+            const metaParts = [
+              profile.location,
+              profile.ageRange ? p.ageRangeOptions[profile.ageRange] : '',
+              profile.genderOption && profile.genderOption !== 'prefer_not_to_say'
+                ? profile.genderOption === 'self_described' && profile.genderSelfDescription
+                  ? profile.genderSelfDescription
+                  : p.genderOptions[profile.genderOption]
+                : '',
+            ].filter(Boolean)
+
+            return (
+              <div className="ap-dossier-banner">
+                <div className="ap-identity-main">
+                  <div
+                    className={`ap-avatar ap-avatar-lg ap-avatar-${profile.avatarAccent}`}
+                    aria-hidden="true"
+                  >
+                    {initials}
                   </div>
-                  {profile.athleticGoals && <p className="ap-goals">{profile.athleticGoals}</p>}
-                  {profile.sportInterests.length > 0 && (
-                    <div className="ap-chip-row">
-                      {profile.sportInterests.map((sport) => (
-                        <span key={sport} className="ap-sport-pill">
-                          {resolveSportLabel(sport, dict)}
-                        </span>
-                      ))}
+                  <div className="ap-identity-copy">
+                    <h2 className="ap-athlete-name">{profile.displayName}</h2>
+                    {metaParts.length > 0 && (
+                      <div className="ap-inline-meta">{metaParts.join(' · ')}</div>
+                    )}
+                    {profile.athleticGoals && <p className="ap-goals">{profile.athleticGoals}</p>}
+                    {profile.sportInterests.length > 0 && (
+                      <div className="ap-chip-row">
+                        {profile.sportInterests.map((sport) => (
+                          <span key={sport} className="ap-sport-pill">
+                            {resolveSportLabel(sport, dict)}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    <span className="ap-muted" style={{ fontSize: 11.5 }}>
+                      {p.profileUpdatedLabel}: {formatDateShort(profile.updatedAtIso, lang)}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Cumulative Volume Ring (Firefly Stats Inspiration) */}
+                <div className="ap-volume-panel">
+                  <div className="ap-volume-ring-col">
+                    <svg
+                      className="ap-volume-ring-svg"
+                      viewBox="0 0 136 136"
+                      role="img"
+                      aria-label={`${overview.totalValidReps} ${p.totalValidRepsLabel}`}
+                    >
+                      <circle
+                        cx="68"
+                        cy="68"
+                        r={volR}
+                        fill="none"
+                        stroke="var(--chart-track)"
+                        strokeWidth="12"
+                      />
+                      {squatLen > 0 && (
+                        <circle
+                          cx="68"
+                          cy="68"
+                          r={volR}
+                          fill="none"
+                          stroke="#F07859"
+                          strokeWidth="12"
+                          strokeDasharray={`${squatLen} ${volC}`}
+                          strokeDashoffset={0}
+                          transform="rotate(-90 68 68)"
+                        />
+                      )}
+                      {situpLen > 0 && (
+                        <circle
+                          cx="68"
+                          cy="68"
+                          r={volR}
+                          fill="none"
+                          stroke="#E9A36F"
+                          strokeWidth="12"
+                          strokeDasharray={`${situpLen} ${volC}`}
+                          strokeDashoffset={-squatLen}
+                          transform="rotate(-90 68 68)"
+                        />
+                      )}
+                      {invalidLen > 0 && (
+                        <circle
+                          cx="68"
+                          cy="68"
+                          r={volR}
+                          fill="none"
+                          stroke="var(--status-reject-chart)"
+                          strokeWidth="12"
+                          strokeDasharray={`${invalidLen} ${volC}`}
+                          strokeDashoffset={-(squatLen + situpLen)}
+                          transform="rotate(-90 68 68)"
+                        />
+                      )}
+                      <text
+                        x="68"
+                        y="76"
+                        textAnchor="middle"
+                        fill="var(--ink-strong)"
+                        fontSize="30"
+                        fontWeight="800"
+                        className="tabular"
+                      >
+                        {overview.totalValidReps}
+                      </text>
+                    </svg>
+                    <span className="ap-volume-ring-caption">{p.totalValidRepsLabel}</span>
+                  </div>
+
+                  <div className="ap-volume-legend">
+                    <div className="ap-vol-row">
+                      <span className="ap-vol-key">
+                        <span className="ap-vol-swatch" style={{ background: '#F07859' }} />
+                        <span>{dict.exerciseSquat}</span>
+                      </span>
+                      <strong className="tabular">{overview.squatValidReps}</strong>
                     </div>
-                  )}
+                    <div className="ap-vol-row">
+                      <span className="ap-vol-key">
+                        <span className="ap-vol-swatch" style={{ background: '#E9A36F' }} />
+                        <span>{dict.exerciseSitup}</span>
+                      </span>
+                      <strong className="tabular">{overview.situpValidReps}</strong>
+                    </div>
+                    <div className="ap-vol-row">
+                      <span className="ap-vol-key">
+                        <span
+                          className="ap-vol-swatch"
+                          style={{ background: 'var(--status-reject-chart)' }}
+                        />
+                        <span>{dict.rejectedLabel}</span>
+                      </span>
+                      <strong className="tabular">{overview.totalInvalidReps}</strong>
+                    </div>
+                  </div>
                 </div>
               </div>
-              <div className="ap-identity-side">
-                <span className="ap-muted">
-                  {p.profileUpdatedLabel}: {formatDateShort(profile.updatedAtIso, lang)}
-                </span>
-              </div>
-            </div>
-          )
+            )
+          })()
         )}
       </section>
 
@@ -830,13 +942,39 @@ export function AthleteProfileView({
                     </g>
                   )
                 })}
+                {/* Rounded coral/muted column bars (Firefly Progress Inspiration) */}
+                {trendSeries.points.map((pt, idx) => {
+                  const cx = trendX(idx, trendSeries.points.length)
+                  const cy = trendY(pt.validReps)
+                  const baseLineY = trendY(0)
+                  const barH = Math.max(4, baseLineY - cy)
+                  const barW = Math.min(34, Math.max(16, tInnerW / Math.max(4, trendSeries.points.length * 2.2)))
+                  const isFocused = selectedSession?.sessionId === pt.sessionId
+                  return (
+                    <rect
+                      key={`bar-${pt.sessionId}`}
+                      x={cx - barW / 2}
+                      y={cy}
+                      width={barW}
+                      height={barH}
+                      rx="5"
+                      fill={
+                        isFocused || pt.isPersonalBest
+                          ? 'var(--chart-bar-active)'
+                          : 'var(--chart-bar-muted)'
+                      }
+                      opacity={isFocused || pt.isPersonalBest ? '0.92' : '1'}
+                    />
+                  )
+                })}
                 {trendSeries.points.length >= 2 && (
                   <path
                     d={trendPath}
                     fill="none"
                     stroke="var(--chart-trend-neutral)"
-                    strokeWidth="2.5"
-                    strokeLinejoin="miter"
+                    strokeWidth="2"
+                    strokeLinejoin="round"
+                    opacity="0.72"
                   />
                 )}
                 {trendSeries.points.map((pt, idx) => {
@@ -862,21 +1000,25 @@ export function AthleteProfileView({
                         }
                       }}
                     >
-                      <circle cx={cx} cy={cy} r="18" fill="transparent" />
-                      <rect
-                        x={cx - (isFocused ? 6 : 5)}
-                        y={cy - (isFocused ? 6 : 5)}
-                        width={isFocused ? 12 : 10}
-                        height={isFocused ? 12 : 10}
-                        fill={pt.isPersonalBest ? 'var(--status-valid-chart)' : 'var(--chart-trend-neutral)'}
-                        stroke={isFocused ? 'var(--accent-primary)' : 'var(--bg-surface)'}
-                        strokeWidth={isFocused ? '2.5' : '1.5'}
+                      <circle cx={cx} cy={cy} r="20" fill="transparent" />
+                      <circle
+                        cx={cx}
+                        cy={cy}
+                        r={isFocused ? 5.5 : 4}
+                        fill={
+                          isFocused || pt.isPersonalBest
+                            ? 'var(--accent-coral)'
+                            : 'var(--chart-trend-neutral)'
+                        }
+                        stroke="var(--bg-surface)"
+                        strokeWidth="2"
                       />
                       <text
                         x={cx}
                         y={trendChartH - 12}
                         textAnchor="middle"
-                        fill="var(--chart-axis)"
+                        fill={isFocused ? 'var(--ink-strong)' : 'var(--chart-axis)'}
+                        fontWeight={isFocused ? '700' : '400'}
                         fontSize="10.5"
                         className="tabular"
                       >
@@ -1230,7 +1372,7 @@ export function AthleteProfileView({
                                 width="18"
                                 height="18"
                                 fill="none"
-                                stroke="var(--accent-primary)"
+                                stroke="var(--accent-coral)"
                                 strokeWidth="2"
                               />
                             )}

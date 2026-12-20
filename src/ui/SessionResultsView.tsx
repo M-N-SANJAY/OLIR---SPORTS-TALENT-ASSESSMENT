@@ -10,13 +10,7 @@ import {
 } from '../exercises/situp/situpTypes'
 import { RepOutcome, WorkoutMode, type RepAttemptRecord } from '../exercises/types'
 import type { TranslationDictionary } from '../i18n/types'
-import {
-  IconCheck,
-  IconDownload,
-  IconPauseCircle,
-  IconRejectDiamond,
-  IconTrash,
-} from './Icons'
+import { IconDownload, IconTrash } from './Icons'
 import { RepTimelineSvg } from './RepTimelineSvg'
 
 type AnyStoredSession = StoredWorkoutSession<ExerciseAttemptBase>
@@ -61,6 +55,161 @@ function getVerificationTagTone(status: string): string {
   return 'caution'
 }
 
+/**
+ * Firefly-inspired 240-degree open horseshoe execution arc showing strictly
+ * measured outcome proportions (Valid vs Rejected vs Paused/Unscored) with zero
+ * fabricated composite form score.
+ */
+function SessionExecutionArc({
+  validCount,
+  rejectedCount,
+  unscoredCount,
+  consistencyPct,
+  isFailedUpload,
+  dict,
+}: {
+  validCount: number
+  rejectedCount: number
+  unscoredCount: number
+  consistencyPct: number | null
+  isFailedUpload: boolean
+  dict: TranslationDictionary
+}) {
+  const total = isFailedUpload ? 0 : validCount + rejectedCount + unscoredCount
+  const radius = 84
+  const cx = 113
+  const cy = 110
+  const circumference = 2 * Math.PI * radius
+  const arcLen = circumference * (240 / 360)
+
+  const validLen = total > 0 ? arcLen * (validCount / total) : 0
+  const rejectedLen = total > 0 ? arcLen * (rejectedCount / total) : 0
+  const unscoredLen = total > 0 ? arcLen * (unscoredCount / total) : 0
+
+  return (
+    <div className="execution-arc-wrap">
+      <div className="execution-arc-glow" aria-hidden="true" />
+      <svg
+        className="execution-arc-svg"
+        viewBox="0 0 226 162"
+        role="img"
+        aria-label={dict.formDistributionAria}
+      >
+        <defs>
+          <linearGradient id="olirArcCoralGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="#F07859" />
+            <stop offset="100%" stopColor="#E9A36F" />
+          </linearGradient>
+        </defs>
+
+        {/* Base 240-degree track */}
+        <circle
+          cx={cx}
+          cy={cy}
+          r={radius}
+          fill="none"
+          stroke="var(--chart-track)"
+          strokeWidth="12"
+          strokeLinecap="round"
+          strokeDasharray={`${arcLen} ${circumference}`}
+          transform={`rotate(150 ${cx} ${cy})`}
+        />
+
+        {/* Accepted valid segment (coral-to-amber warm focal arc) */}
+        {validLen > 0 && (
+          <circle
+            cx={cx}
+            cy={cy}
+            r={radius}
+            fill="none"
+            stroke="url(#olirArcCoralGrad)"
+            strokeWidth="12"
+            strokeLinecap="round"
+            strokeDasharray={`${validLen} ${circumference}`}
+            strokeDashoffset={0}
+            transform={`rotate(150 ${cx} ${cy})`}
+          />
+        )}
+
+        {/* Rejected form-fault segment */}
+        {rejectedLen > 0 && (
+          <circle
+            cx={cx}
+            cy={cy}
+            r={radius}
+            fill="none"
+            stroke="var(--status-reject-chart)"
+            strokeWidth="12"
+            strokeLinecap={validLen > 0 ? 'butt' : 'round'}
+            strokeDasharray={`${Math.max(2, rejectedLen)} ${circumference}`}
+            strokeDashoffset={-validLen}
+            transform={`rotate(150 ${cx} ${cy})`}
+          />
+        )}
+
+        {/* Paused / unscored tracking-loss segment */}
+        {unscoredLen > 0 && (
+          <circle
+            cx={cx}
+            cy={cy}
+            r={radius}
+            fill="none"
+            stroke="var(--status-info-chart)"
+            strokeWidth="12"
+            strokeLinecap="butt"
+            strokeDasharray={`${Math.max(2, unscoredLen)} ${circumference}`}
+            strokeDashoffset={-(validLen + rejectedLen)}
+            transform={`rotate(150 ${cx} ${cy})`}
+          />
+        )}
+
+        {/* Centered truthful numeric metric */}
+        <text
+          x={cx}
+          y={cy - 4}
+          textAnchor="middle"
+          fill="var(--ink-strong)"
+          fontSize="44"
+          fontWeight="800"
+          className="tabular"
+        >
+          {isFailedUpload ? '—' : validCount}
+        </text>
+        <text
+          x={cx}
+          y={cy + 18}
+          textAnchor="middle"
+          fill="var(--ink-secondary)"
+          fontSize="12"
+          fontWeight="600"
+        >
+          {dict.validRepsLabel}
+        </text>
+        {total > 0 && (
+          <text
+            x={cx}
+            y={cy + 36}
+            textAnchor="middle"
+            fill="var(--accent-bronze)"
+            fontSize="11"
+            fontWeight="600"
+            className="tabular"
+          >
+            {validCount} / {total}
+          </text>
+        )}
+      </svg>
+      <div className="execution-arc-caption tabular">
+        {isFailedUpload
+          ? '—'
+          : consistencyPct !== null
+            ? `${dict.consistencyLabel}: ${consistencyPct}%`
+            : `${dict.rejectedLabel}: ${rejectedCount}`}
+      </div>
+    </div>
+  )
+}
+
 interface SessionResultsViewProps {
   session: AnyStoredSession | null
   history: readonly AnyStoredSession[]
@@ -93,14 +242,10 @@ export function SessionResultsView({
   const isSitupSession = session?.exerciseId === 'situp'
   const guideSteps = isSitupSession ? dict.situpUploadGuideSteps : dict.uploadGuideSteps
 
-  // Summarize form outcomes strictly from recorded attempt records.
   const totalAttempts = session && !isFailedUpload ? session.attempts.length : 0
   const validCount = session && !isFailedUpload ? session.metrics.validReps : 0
   const rejectedCount = session && !isFailedUpload ? session.metrics.invalidReps : 0
   const unscoredCount = session && !isFailedUpload ? session.metrics.unscoredCount : 0
-  const validPct = totalAttempts > 0 ? (validCount / totalAttempts) * 100 : 0
-  const rejectedPct = totalAttempts > 0 ? (rejectedCount / totalAttempts) * 100 : 0
-  const unscoredPct = totalAttempts > 0 ? (unscoredCount / totalAttempts) * 100 : 0
 
   const reasonEntries = (() => {
     if (!session || isFailedUpload) return []
@@ -125,7 +270,7 @@ export function SessionResultsView({
           <h1 className="results-report-title">{dict.resultsTitle}</h1>
           {session && (
             <div className="results-meta-row">
-              <span className="status-tag gold">
+              <span className="status-tag accent">
                 {getExerciseLabel(session.exerciseId, dict)}
               </span>
               <span className="status-tag">{getModeLabel(session.mode, dict)}</span>
@@ -196,121 +341,111 @@ export function SessionResultsView({
             </div>
           )}
 
-          <div className="stats-strip">
-            <div className="metric-card is-valid">
-              <span>
-                <IconCheck size={13} />
-                <span>{dict.validRepsLabel}</span>
-              </span>
-              <strong className="valid tabular">
-                {isFailedUpload ? '—' : session.metrics.validReps}
-              </strong>
-            </div>
-            <div className="metric-card is-rejected">
-              <span>
-                <IconRejectDiamond size={10} />
-                <span>{dict.rejectedLabel}</span>
-              </span>
-              <strong className="rejected tabular">
-                {isFailedUpload ? '—' : session.metrics.invalidReps}
-              </strong>
-            </div>
-            <div className="metric-card">
-              <span>{dict.avgValidDurLabel}</span>
-              <strong className="tabular">{formatSeconds(session.metrics.avgValidDurationMs)}</strong>
-            </div>
-            <div className="metric-card">
-              <span>{dict.fastestValidLabel}</span>
-              <strong className="tabular">{formatSeconds(session.metrics.fastestValidMs)}</strong>
-            </div>
-            <div className="metric-card">
-              <span>{dict.slowestValidLabel}</span>
-              <strong className="tabular">{formatSeconds(session.metrics.slowestValidMs)}</strong>
-            </div>
-            <div className="metric-card">
-              <span>{dict.consistencyLabel}</span>
-              <strong className="tabular">
-                {session.metrics.tempoConsistencyPct === null
-                  ? '—'
-                  : `${session.metrics.tempoConsistencyPct}%`}
-              </strong>
-            </div>
-          </div>
-
-          <p className="muted-note">{dict.validOnlyNote}</p>
-
-          {!isFailedUpload && (
-            <section className="panel insights-panel" aria-label={dict.formInsightsTitle}>
-              <div className="panel-title-row" style={{ marginBottom: 0 }}>
-                <h2 className="panel-title">{dict.formInsightsTitle}</h2>
-                <span className="status-tag tabular">
-                  {validCount} / {totalAttempts} {dict.validRepsLabel}
-                </span>
-              </div>
-
-              {totalAttempts === 0 ? (
-                <p className="muted-note">{dict.formInsightsNoAttempts}</p>
-              ) : (
-                <>
-                  <div
-                    className="distribution-bar"
-                    role="img"
-                    aria-label={dict.formDistributionAria}
-                  >
-                    {validPct > 0 && (
-                      <div className="dist-seg-valid" style={{ width: `${validPct}%` }} />
-                    )}
-                    {rejectedPct > 0 && (
-                      <div className="dist-seg-rejected" style={{ width: `${rejectedPct}%` }} />
-                    )}
-                    {unscoredPct > 0 && (
-                      <div className="dist-seg-unscored" style={{ width: `${unscoredPct}%` }} />
-                    )}
-                  </div>
-
-                  {rejectedCount === 0 && unscoredCount === 0 && validCount > 0 && (
-                    <p className="muted-note">{dict.formInsightsAllClean}</p>
-                  )}
-
-                  {reasonEntries.length > 0 && (
-                    <ul className="insights-reason-list">
-                      {reasonEntries.map((entry) => {
-                        const tone =
-                          entry.outcome === RepOutcome.ACCEPTED_REP
-                            ? 'valid'
-                            : entry.outcome === RepOutcome.REJECTED_REP
-                              ? 'rejected'
-                              : 'info'
-                        return (
-                          <li key={entry.key} className={`insights-reason-chip ${tone}`}>
-                            {tone === 'valid' ? (
-                              <IconCheck size={13} />
-                            ) : tone === 'rejected' ? (
-                              <IconRejectDiamond size={10} />
-                            ) : (
-                              <IconPauseCircle size={13} />
-                            )}
-                            <span>{getReasonLabel(session.exerciseId, entry.code, dict)}</span>
-                            <strong className="tabular">×{entry.count}</strong>
-                          </li>
-                        )
-                      })}
-                    </ul>
-                  )}
-                </>
-              )}
-            </section>
-          )}
-
-          <div className="results-two-col">
-            <RepTimelineSvg
-              attempts={session.attempts.filter(isTimelineAttempt)}
-              exerciseId={session.exerciseId}
+          {/* Hero Performance Band: Open Horseshoe Arc + 2×3 Hairline Grid */}
+          <section className="results-hero-band" aria-label={dict.resultsTitle}>
+            <SessionExecutionArc
+              validCount={validCount}
+              rejectedCount={rejectedCount}
+              unscoredCount={unscoredCount}
+              consistencyPct={session.metrics.tempoConsistencyPct}
+              isFailedUpload={isFailedUpload}
               dict={dict}
-              sourceVideoFile={sourceVideoFile}
             />
 
-            <aside className="scorecard" aria-label={dict.scorecardTitle}>
+            <div className="hairline-metrics-grid">
+              <div className="hairline-metric">
+                <span>{dict.validRepsLabel}</span>
+                <strong className="valid tabular">{isFailedUpload ? '—' : validCount}</strong>
+              </div>
+              <div className="hairline-metric">
+                <span>{dict.rejectedLabel}</span>
+                <strong className="rejected tabular">{isFailedUpload ? '—' : rejectedCount}</strong>
+              </div>
+              <div className="hairline-metric">
+                <span>{dict.elapsedLabel}</span>
+                <strong className="tabular">{formatClock(session.workoutDurationMs)}</strong>
+              </div>
+              <div className="hairline-metric">
+                <span>{dict.avgValidDurLabel}</span>
+                <strong className="tabular">
+                  {formatSeconds(session.metrics.avgValidDurationMs)}
+                </strong>
+              </div>
+              <div className="hairline-metric">
+                <span>
+                  {dict.fastestValidLabel} / {dict.slowestValidLabel}
+                </span>
+                <strong className="tabular" style={{ fontSize: 20 }}>
+                  {formatSeconds(session.metrics.fastestValidMs)} ·{' '}
+                  {formatSeconds(session.metrics.slowestValidMs)}
+                </strong>
+              </div>
+              <div className="hairline-metric">
+                <span>{dict.consistencyLabel}</span>
+                <strong className="coral tabular">
+                  {session.metrics.tempoConsistencyPct === null
+                    ? '—'
+                    : `${session.metrics.tempoConsistencyPct}%`}
+                </strong>
+              </div>
+              <div className="hairline-metric-note">{dict.validOnlyNote}</div>
+            </div>
+          </section>
+
+          <div className="results-two-col">
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 18, minWidth: 0 }}>
+              <RepTimelineSvg
+                attempts={session.attempts.filter(isTimelineAttempt)}
+                exerciseId={session.exerciseId}
+                dict={dict}
+                sourceVideoFile={sourceVideoFile}
+              />
+
+              {!isFailedUpload && (
+                <section className="panel" aria-label={dict.formInsightsTitle}>
+                  <div className="panel-title-row">
+                    <h2 className="panel-title">{dict.formInsightsTitle}</h2>
+                    <span className="status-tag tabular">
+                      {validCount} / {totalAttempts}
+                    </span>
+                  </div>
+
+                  {totalAttempts === 0 ? (
+                    <p className="muted-note">{dict.formInsightsNoAttempts}</p>
+                  ) : (
+                    <>
+                      {rejectedCount === 0 && unscoredCount === 0 && validCount > 0 && (
+                        <p className="muted-note" style={{ marginBottom: 10 }}>
+                          {dict.formInsightsAllClean}
+                        </p>
+                      )}
+                      <ul className="reason-ledger">
+                        {reasonEntries.map((entry) => {
+                          const tone =
+                            entry.outcome === RepOutcome.ACCEPTED_REP
+                              ? 'valid'
+                              : entry.outcome === RepOutcome.REJECTED_REP
+                                ? 'rejected'
+                                : 'info'
+                          return (
+                            <li key={entry.key} className="reason-ledger-row">
+                              <span className="reason-ledger-left">
+                                <span className={`reason-dot ${tone}`} aria-hidden="true" />
+                                <span>{getReasonLabel(session.exerciseId, entry.code, dict)}</span>
+                              </span>
+                              <strong className="tabular">×{entry.count}</strong>
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    </>
+                  )}
+                </section>
+              )}
+            </div>
+
+            {/* Signature Warm Ivory Editorial Scorecard Artifact */}
+            <aside className="scorecard-warm" aria-label={dict.scorecardTitle}>
               <div className="scorecard-head">
                 <div>
                   <div className="scorecard-brand">
@@ -318,7 +453,7 @@ export function SessionResultsView({
                   </div>
                   <h2 className="scorecard-title">{dict.scorecardTitle}</h2>
                 </div>
-                <span className="status-tag valid">{dict.provenanceMeasured}</span>
+                <span className="status-tag">{dict.provenanceMeasured}</span>
               </div>
 
               <label className="name-field">
@@ -392,7 +527,7 @@ export function SessionResultsView({
               </div>
 
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                <span className={`status-tag ${getVerificationTagTone(session.verificationStatus)}`}>
+                <span className="status-tag">
                   {dict.verificationLabels[session.verificationStatus]}
                 </span>
                 {!isFailedUpload && <span className="status-tag">{dict.savedLocalBadge}</span>}
@@ -425,7 +560,7 @@ export function SessionResultsView({
         {history.length === 0 ? (
           <p className="muted-note">{dict.historyEmpty}</p>
         ) : (
-          <div className="history-list">
+          <div className="history-ledger">
             {history.map((item) => (
               <button
                 key={item.sessionId}
@@ -434,7 +569,7 @@ export function SessionResultsView({
                 onClick={() => onSelectSession(item)}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <span className="status-tag gold">
+                  <span className="status-tag bronze">
                     {getExerciseLabel(item.exerciseId, dict)}
                   </span>
                   <span className="status-tag">{getModeLabel(item.mode, dict)}</span>

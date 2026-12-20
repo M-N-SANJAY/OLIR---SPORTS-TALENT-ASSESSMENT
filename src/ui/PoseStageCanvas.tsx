@@ -47,6 +47,28 @@ interface PoseStageCanvasProps {
   onCameraReacquiringChange?: (reacquiring: boolean) => void
 }
 
+function drawRoundedPill(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+): void {
+  const rad = Math.min(r, w / 2, h / 2)
+  ctx.beginPath()
+  ctx.moveTo(x + rad, y)
+  ctx.lineTo(x + w - rad, y)
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rad)
+  ctx.lineTo(x + w, y + h - rad)
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h)
+  ctx.lineTo(x + rad, y + h)
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rad)
+  ctx.lineTo(x, y + rad)
+  ctx.quadraticCurveTo(x, y, x + rad, y)
+  ctx.closePath()
+}
+
 function drawOverlay(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -61,20 +83,21 @@ function drawOverlay(
 
   const accent =
     phase === SquatPhase.BOTTOM_VALIDATED || phase === SitupPhase.TOP_VALIDATED
-      ? '#27c93f'
+      ? '#38C988'
       : phase === SquatPhase.READY_STANDING || phase === SitupPhase.READY_SUPINE
-        ? '#ffcc00'
+        ? '#F5F6F7'
         : phase === SquatPhase.PAUSED_UNCERTAIN || phase === SitupPhase.PAUSED_UNCERTAIN
-          ? '#7b9cff'
+          ? '#7EA8D1'
           : phase === SquatPhase.UNREADY ||
               phase === SquatPhase.CALIBRATING ||
               phase === SitupPhase.WAITING_READINESS ||
               phase === SitupPhase.SUPINE_CALIBRATING
-            ? '#ff9933'
-            : '#ffffff'
+            ? '#E9A36F'
+            : '#F07859'
 
-  ctx.lineWidth = Math.max(2.5, width / 210)
+  const baseWidth = Math.max(2.6, width / 205)
   ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
 
   for (const [aIdx, bIdx] of SKELETON_EDGES) {
     const a = landmarks[aIdx]
@@ -96,35 +119,64 @@ function drawOverlay(
       (isLeftActiveEdge && (activeLeg === 'L' || activeLeg === 'BOTH')) ||
       (isRightActiveEdge && (activeLeg === 'R' || activeLeg === 'BOTH'))
 
-    ctx.strokeStyle = highlighted ? accent : 'rgba(245, 244, 239, 0.52)'
+    // Subtle dark outer halo for crisp legibility against bright walls or outdoor skies.
+    ctx.strokeStyle = 'rgba(7, 9, 13, 0.56)'
+    ctx.lineWidth = baseWidth + 2.6
+    ctx.beginPath()
+    ctx.moveTo(a.x * width, a.y * height)
+    ctx.lineTo(b.x * width, b.y * height)
+    ctx.stroke()
+
+    ctx.strokeStyle = highlighted ? accent : 'rgba(245, 246, 247, 0.88)'
+    ctx.lineWidth = baseWidth
     ctx.beginPath()
     ctx.moveTo(a.x * width, a.y * height)
     ctx.lineTo(b.x * width, b.y * height)
     ctx.stroke()
   }
 
+  const jointR = Math.max(4, width / 122)
   for (const idx of CORE_JOINTS) {
     const p = landmarks[idx]
     if (!p) continue
     const vis = p.visibility ?? 1
-    ctx.fillStyle = vis >= 0.55 ? accent : '#ed1c24'
     ctx.beginPath()
-    ctx.arc(p.x * width, p.y * height, Math.max(4, width / 120), 0, Math.PI * 2)
+    ctx.arc(p.x * width, p.y * height, jointR + 1.2, 0, Math.PI * 2)
+    ctx.fillStyle = 'rgba(245, 246, 247, 0.92)'
+    ctx.fill()
+
+    ctx.beginPath()
+    ctx.arc(p.x * width, p.y * height, jointR - 0.3, 0, Math.PI * 2)
+    ctx.fillStyle = vis >= 0.55 ? accent : '#E75B5B'
     ctx.fill()
   }
 
-  // Imperative vertical depth bar on the far inner edge (no backwards text).
-  const barW = Math.max(6, Math.round(width * 0.012))
-  const barH = Math.round(height * 0.42)
-  const barX = 14
+  // Firefly-inspired right-edge rounded vertical ROM capsule.
+  const barW = Math.max(10, Math.round(width * 0.02))
+  const barH = Math.round(height * 0.36)
+  const barX = width - barW - 14
   const barY = Math.round((height - barH) / 2)
-  ctx.fillStyle = 'rgba(11, 11, 8, 0.72)'
-  ctx.fillRect(barX, barY, barW, barH)
+
+  ctx.fillStyle = 'rgba(9, 11, 16, 0.6)'
+  drawRoundedPill(ctx, barX, barY, barW, barH, barW / 2)
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(241, 239, 234, 0.22)'
+  ctx.lineWidth = 1
+  ctx.stroke()
 
   const clamped = Math.max(0, Math.min(1, romProgress))
-  const fillH = Math.round(barH * clamped)
-  ctx.fillStyle = clamped >= 0.96 ? '#27c93f' : clamped >= 0.5 ? '#ffcc00' : '#a59fa1'
-  ctx.fillRect(barX, barY + (barH - fillH), barW, fillH)
+  if (clamped > 0.02) {
+    const innerPad = 2
+    const maxFillH = barH - innerPad * 2
+    const fillH = Math.max(barW - innerPad * 2, Math.round(maxFillH * clamped))
+    const fillX = barX + innerPad
+    const fillW = barW - innerPad * 2
+    const fillY = barY + barH - innerPad - fillH
+
+    ctx.fillStyle = clamped >= 0.96 ? '#38C988' : clamped >= 0.5 ? '#F07859' : '#E9A36F'
+    drawRoundedPill(ctx, fillX, fillY, fillW, fillH, fillW / 2)
+    ctx.fill()
+  }
 }
 
 export function PoseStageCanvas({

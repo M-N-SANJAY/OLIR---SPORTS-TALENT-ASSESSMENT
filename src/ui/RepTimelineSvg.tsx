@@ -587,6 +587,35 @@ export function RepTimelineSvg({
         )}
       </div>
 
+      {/* Firefly-inspired interactive rep scrubber tick strip */}
+      <div className="rep-tick-strip" role="group" aria-label={dict.timelineTitle}>
+        {attempts.map((a) => {
+          const isActive = a.seq === pinned.seq
+          const tone =
+            a.outcome === RepOutcome.ACCEPTED_REP
+              ? 'valid'
+              : a.outcome === RepOutcome.REJECTED_REP
+                ? 'rejected'
+                : 'info'
+          return (
+            <button
+              key={`tick-${a.seq}`}
+              type="button"
+              className={`rep-tick-btn ${isActive ? 'active' : ''}`}
+              aria-pressed={isActive}
+              aria-label={`${dict.repSeqLabel}${a.seq}: ${dict.outcomes[a.outcome]}`}
+              onClick={() => {
+                setPinnedSeq(a.seq)
+                setCompactOpenSeq(null)
+              }}
+            >
+              <span className={`rep-tick-bar ${tone}`} aria-hidden="true" />
+              <span className="rep-tick-num tabular">{a.seq}</span>
+            </button>
+          )
+        })}
+      </div>
+
       {pinnedIsSitup && pinnedSitup ? (
         <div className="inspector-box" aria-live="polite">
           <div>

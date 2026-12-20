@@ -54,20 +54,28 @@ function drawPreviewSkeleton(
   ctx.clearRect(0, 0, width, height)
   if (!landmarks || landmarks.length === 0) return
 
-  ctx.lineWidth = 3
-  ctx.strokeStyle = '#ffcc00'
+  ctx.lineCap = 'round'
   for (const [a, b] of PREVIEW_BONES) {
     const p1 = landmarks[a]
     const p2 = landmarks[b]
     if (!p1 || !p2) continue
     if ((p1.visibility ?? 1) < 0.45 || (p2.visibility ?? 1) < 0.45) continue
+    ctx.lineWidth = 5.5
+    ctx.strokeStyle = 'rgba(7, 9, 13, 0.56)'
+    ctx.beginPath()
+    ctx.moveTo(p1.x * width, p1.y * height)
+    ctx.lineTo(p2.x * width, p2.y * height)
+    ctx.stroke()
+
+    ctx.lineWidth = 3
+    ctx.strokeStyle = '#F07859'
     ctx.beginPath()
     ctx.moveTo(p1.x * width, p1.y * height)
     ctx.lineTo(p2.x * width, p2.y * height)
     ctx.stroke()
   }
 
-  ctx.fillStyle = '#ffffff'
+  ctx.fillStyle = '#FAF9F6'
   const joints = [
     BLAZEPOSE.LEFT_SHOULDER,
     BLAZEPOSE.RIGHT_SHOULDER,

@@ -49,6 +49,7 @@ import {
 } from './storage/sessionStore'
 import { AthleteProfileView } from './ui/AthleteProfileView'
 import {
+  BrandMarkSvg,
   IconCamera,
   IconCheck,
   IconChevronDown,
@@ -189,6 +190,7 @@ export default function App() {
   const [profileLoading, setProfileLoading] = useState(true)
   const [profileSaveError, setProfileSaveError] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState<'workout' | 'results' | 'profile'>('workout')
+  const [showLivePip, setShowLivePip] = useState(true)
   const [cameraFacing, setCameraFacing] = useState<CameraFacingMode>('user')
   const [backgroundReleaseToken, setBackgroundReleaseToken] = useState(0)
   const [reacquireToken, setReacquireToken] = useState(0)
@@ -235,7 +237,7 @@ export default function App() {
     }
     const meta = document.querySelector('meta[name="theme-color"]')
     if (meta) {
-      meta.setAttribute('content', theme === 'light' ? '#e9e8ee' : '#0b0b08')
+      meta.setAttribute('content', theme === 'light' ? '#f1efea' : '#0d1017')
     }
   }, [theme])
 
@@ -1105,14 +1107,17 @@ export default function App() {
       ? dict.audioTonesOnly
       : dict.audioOn
 
+  const repRingCircumference = 2 * Math.PI * 34
+  const repRingOffset = repRingCircumference * (1 - Math.max(0, Math.min(1, romProgress)))
+  const repRingStroke =
+    romPct >= 96 ? '#38C988' : romPct >= 45 ? '#F07859' : '#E9A36F'
+
   return (
     <div className="app-shell">
       <div className="topbar-wrap">
         <header className="topbar">
           <div className="brand-group">
-            <div className="brand-mark" aria-hidden="true">
-              {lang === 'ta' ? 'ஒ' : 'O'}
-            </div>
+            <BrandMarkSvg size={32} />
             <div className="brand-text">
               <span className="brand-title">{dict.brandName}</span>
               <span className="brand-sub">{dict.brandSubtitle}</span>
@@ -1153,7 +1158,7 @@ export default function App() {
           </nav>
 
           <div className="topbar-actions">
-            <span className="privacy-pill">
+            <span className="privacy-indicator">
               <IconShield size={13} />
               <span>{dict.privacyBadge}</span>
             </span>
@@ -1163,9 +1168,14 @@ export default function App() {
               onClick={handleToggleMute}
               aria-pressed={!muted}
               aria-label={audioButtonLabel}
-              title={!muted && voiceAvailability === 'tones_only' ? dict.audioUnavailableHint : audioButtonLabel}
+              title={
+                !muted && voiceAvailability === 'tones_only'
+                  ? dict.audioUnavailableHint
+                  : audioButtonLabel
+              }
             >
-              {muted ? <IconVolumeOff size={15} /> : <IconVolume size={15} />}
+              {!muted && <span className="utility-dot" aria-hidden="true" />}
+              {muted ? <IconVolumeOff size={14} /> : <IconVolume size={14} />}
               <span className="audio-toggle-text">{audioButtonLabel}</span>
             </button>
             <button
@@ -1176,7 +1186,7 @@ export default function App() {
                 theme === 'dark' ? dict.themeSwitchToLightAria : dict.themeSwitchToDarkAria
               }
             >
-              {theme === 'dark' ? <IconSun size={15} /> : <IconMoon size={15} />}
+              {theme === 'dark' ? <IconSun size={14} /> : <IconMoon size={14} />}
               <span>{theme === 'dark' ? dict.themeLightLabel : dict.themeDarkLabel}</span>
             </button>
             <button type="button" className="chip-btn" onClick={handleToggleLang}>
@@ -1283,76 +1293,90 @@ export default function App() {
             className="workout-view"
             style={activeTab === 'workout' ? undefined : { display: 'none' }}
           >
-            <div className="session-config-bar" role="region" aria-label={dict.exerciseLabel}>
+            <div className="session-toolbar" role="region" aria-label={dict.exerciseLabel}>
               <div className="config-group" aria-label={dict.exerciseLabel}>
                 <span className="config-label">{dict.exerciseLabel}</span>
-                {availableExercises.map((entry) => (
-                  <button
-                    key={entry.id}
-                    type="button"
-                    className={`chip-btn ${exerciseId === entry.id ? 'active' : ''}`}
-                    disabled={source !== null || pendingVideoFile !== null || loadingExercise}
-                    aria-pressed={exerciseId === entry.id}
-                    onClick={() => void handleSelectExercise(entry.id)}
-                  >
-                    {loadingExercise && loadingTargetId === entry.id
-                      ? dict.loadingExercise
-                      : getExerciseLabel(entry.id, dict)}
-                  </button>
-                ))}
+                <div className="seg-pill-group">
+                  {availableExercises.map((entry) => (
+                    <button
+                      key={entry.id}
+                      type="button"
+                      className={`seg-pill ${exerciseId === entry.id ? 'active' : ''}`}
+                      disabled={source !== null || pendingVideoFile !== null || loadingExercise}
+                      aria-pressed={exerciseId === entry.id}
+                      onClick={() => void handleSelectExercise(entry.id)}
+                    >
+                      {exerciseId === entry.id && (
+                        <span className="seg-coral-dot" aria-hidden="true" />
+                      )}
+                      <span>
+                        {loadingExercise && loadingTargetId === entry.id
+                          ? dict.loadingExercise
+                          : getExerciseLabel(entry.id, dict)}
+                      </span>
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div className="config-group" aria-label={dict.modeLabel}>
                 <span className="config-label">{dict.modeLabel}</span>
-                {(
-                  [
-                    [WorkoutMode.UNLIMITED, dict.modeUnlimited],
-                    [WorkoutMode.TIMED_30, dict.modeTimed30],
-                    [WorkoutMode.TIMED_60, dict.modeTimed60],
-                  ] as const
-                ).map(([m, label]) => (
-                  <button
-                    key={m}
-                    type="button"
-                    className={`chip-btn ${mode === m ? 'active' : ''}`}
-                    disabled={
-                      source !== null ||
-                      pendingVideoFile !== null ||
-                      !supportedModes.includes(m)
-                    }
-                    aria-pressed={mode === m}
-                    onClick={() => controller.setMode(m)}
-                  >
-                    {label}
-                  </button>
-                ))}
+                <div className="seg-pill-group">
+                  {(
+                    [
+                      [WorkoutMode.UNLIMITED, dict.modeUnlimited],
+                      [WorkoutMode.TIMED_30, dict.modeTimed30],
+                      [WorkoutMode.TIMED_60, dict.modeTimed60],
+                    ] as const
+                  ).map(([m, label]) => (
+                    <button
+                      key={m}
+                      type="button"
+                      className={`seg-pill ${mode === m ? 'active' : ''}`}
+                      disabled={
+                        source !== null ||
+                        pendingVideoFile !== null ||
+                        !supportedModes.includes(m)
+                      }
+                      aria-pressed={mode === m}
+                      onClick={() => controller.setMode(m)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div className="config-group" aria-label={dict.cameraFacingLabel}>
                 <span className="config-label">{dict.cameraFacingLabel}</span>
-                <button
-                  type="button"
-                  className={`chip-btn ${cameraFacing === 'user' ? 'active' : ''}`}
-                  disabled={pendingVideoFile !== null || cameraReacquiring}
-                  aria-pressed={cameraFacing === 'user'}
-                  onClick={() => setCameraFacing('user')}
-                >
-                  {dict.cameraFront}
-                </button>
-                <button
-                  type="button"
-                  className={`chip-btn ${cameraFacing === 'environment' ? 'active' : ''}`}
-                  disabled={pendingVideoFile !== null || cameraReacquiring}
-                  aria-pressed={cameraFacing === 'environment'}
-                  onClick={() => setCameraFacing('environment')}
-                >
-                  {dict.cameraRear}
-                </button>
+                <div className="seg-pill-group">
+                  <button
+                    type="button"
+                    className={`seg-pill ${cameraFacing === 'user' ? 'active' : ''}`}
+                    disabled={pendingVideoFile !== null || cameraReacquiring}
+                    aria-pressed={cameraFacing === 'user'}
+                    onClick={() => setCameraFacing('user')}
+                  >
+                    {dict.cameraFront}
+                  </button>
+                  <button
+                    type="button"
+                    className={`seg-pill ${cameraFacing === 'environment' ? 'active' : ''}`}
+                    disabled={pendingVideoFile !== null || cameraReacquiring}
+                    aria-pressed={cameraFacing === 'environment'}
+                    onClick={() => setCameraFacing('environment')}
+                  >
+                    {dict.cameraRear}
+                  </button>
+                </div>
               </div>
             </div>
 
             <main className="workout-grid">
-              <section className="stage-card" aria-label={isSitup ? dict.situpHeroTitle : dict.heroTitle}>
+              <section
+                className="stage-card"
+                aria-label={isSitup ? dict.situpHeroTitle : dict.heroTitle}
+              >
                 <div
                   className={`stage-viewport ${
                     !isWorkoutLive ? 'is-empty' : `is-live aspect-${videoAspect}`
@@ -1392,66 +1416,151 @@ export default function App() {
                     />
                   )}
 
-                  {!pendingVideoFile && source === 'webcam' && !cameraError && !cameraStreamReleased && (
-                    <div className="stage-top-badges">
-                      <span className={`phase-badge ${phaseBadgeTone}`}>
-                        <span className="phase-dot" aria-hidden="true" />
-                        {modelLoading
-                          ? dict.loadingModel
-                          : cameraReacquiring
-                            ? dict.cameraReacquiring
-                            : phaseLabel}
-                      </span>
-                      <div className="stage-right-badges">
-                        {delegate !== 'NONE' && (
-                          <span className="phase-badge tabular">
-                            {delegate}
-                            {telemetry.measuredFps > 0 ? ` · ${telemetry.measuredFps.toFixed(0)} fps` : ''}
-                          </span>
-                        )}
-                        {countdownDisplaySec !== null && (
-                          <div className="countdown-corner-pill" role="status" aria-live="assertive">
-                            <span>{dict.countdownFinalLabel}</span>
-                            <strong className="tabular">{countdownDisplaySec}</strong>
+                  {!pendingVideoFile &&
+                    source === 'webcam' &&
+                    !cameraError &&
+                    !cameraStreamReleased && (
+                      <>
+                        <div className="stage-top-badges">
+                          <div className="stage-left-cluster">
+                            <span className={`phase-badge ${phaseBadgeTone}`}>
+                              <span className="phase-dot" aria-hidden="true" />
+                              {modelLoading
+                                ? dict.loadingModel
+                                : cameraReacquiring
+                                  ? dict.cameraReacquiring
+                                  : phaseLabel}
+                            </span>
+
+                            <button
+                              type="button"
+                              className={`stage-pip-btn ${showLivePip ? '' : 'is-collapsed'}`}
+                              onClick={() => setShowLivePip((prev) => !prev)}
+                              aria-label={dict.demoStaticBadge}
+                              title={dict.demoStaticBadge}
+                            >
+                              {showLivePip ? (
+                                <SetupGuideSvg exerciseId={exerciseId} variant="pip" />
+                              ) : (
+                                <span>{dict.demoStaticBadge}</span>
+                              )}
+                            </button>
+                          </div>
+
+                          <div className="stage-right-badges">
+                            {delegate !== 'NONE' && (
+                              <span className="phase-badge tabular">
+                                {delegate}
+                                {telemetry.measuredFps > 0
+                                  ? ` · ${telemetry.measuredFps.toFixed(0)} fps`
+                                  : ''}
+                              </span>
+                            )}
+                            {countdownDisplaySec !== null && (
+                              <div
+                                className="countdown-corner-pill"
+                                role="status"
+                                aria-live="assertive"
+                              >
+                                <span>{dict.countdownFinalLabel}</span>
+                                <strong className="tabular">{countdownDisplaySec}</strong>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {activeCue && (
+                          <div
+                            className={`stage-floating-cue ${effectiveCue.tone}`}
+                            aria-live="polite"
+                          >
+                            {effectiveCue.primaryText}
                           </div>
                         )}
-                      </div>
-                    </div>
-                  )}
 
-                  {!pendingVideoFile && source === 'webcam' && !cameraError && cameraStreamReleased && (
-                    <div className="stage-overlay-state" role="status">
-                      <span className="status-tag info">{dict.cameraFacingLabel}</span>
-                      <p>{cameraReacquiring ? dict.cameraReacquiring : dict.cameraReleasedBackgroundNotice}</p>
-                      <div className="stage-cta-row">
-                        <button
-                          type="button"
-                          className="btn-primary"
-                          disabled={cameraReacquiring}
-                          onClick={handleTogglePause}
-                        >
-                          <IconPlay size={15} />
-                          <span>{cameraReacquiring ? dict.cameraReacquiring : dict.btnResume}</span>
-                        </button>
-                        {attempts.length > 0 && (
+                        <div className="stage-rep-ring" aria-hidden="true">
+                          <svg className="stage-rep-ring-svg" viewBox="0 0 82 82">
+                            <circle
+                              cx="41"
+                              cy="41"
+                              r="34"
+                              fill="rgba(9, 11, 16, 0.56)"
+                              stroke="rgba(241, 239, 234, 0.2)"
+                              strokeWidth="5"
+                            />
+                            <circle
+                              cx="41"
+                              cy="41"
+                              r="34"
+                              fill="none"
+                              stroke={repRingStroke}
+                              strokeWidth="5"
+                              strokeLinecap="round"
+                              strokeDasharray={repRingCircumference}
+                              strokeDashoffset={repRingOffset}
+                              transform="rotate(-90 41 41)"
+                            />
+                            <text
+                              x="41"
+                              y="49"
+                              textAnchor="middle"
+                              fill="#FAF9F6"
+                              fontSize="26"
+                              fontWeight="800"
+                              className="tabular"
+                            >
+                              {validReps}
+                            </text>
+                          </svg>
+                          <span className="stage-rep-exercise-label">
+                            {getExerciseLabel(exerciseId, dict)}
+                          </span>
+                        </div>
+                      </>
+                    )}
+
+                  {!pendingVideoFile &&
+                    source === 'webcam' &&
+                    !cameraError &&
+                    cameraStreamReleased && (
+                      <div className="stage-overlay-state" role="status">
+                        <span className="status-tag info">{dict.cameraFacingLabel}</span>
+                        <p>
+                          {cameraReacquiring
+                            ? dict.cameraReacquiring
+                            : dict.cameraReleasedBackgroundNotice}
+                        </p>
+                        <div className="stage-cta-row">
                           <button
                             type="button"
-                            className="btn-secondary"
-                            onClick={() => void finishAndSave()}
+                            className="btn-primary"
+                            disabled={cameraReacquiring}
+                            onClick={handleTogglePause}
                           >
-                            {dict.btnFinish}
+                            <IconPlay size={15} />
+                            <span>
+                              {cameraReacquiring ? dict.cameraReacquiring : dict.btnResume}
+                            </span>
                           </button>
-                        )}
+                          {attempts.length > 0 && (
+                            <button
+                              type="button"
+                              className="btn-secondary"
+                              onClick={() => void finishAndSave()}
+                            >
+                              {dict.btnFinish}
+                            </button>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  )}
+                    )}
 
                   {!isWorkoutLive && (
                     <div className="preworkout-studio">
                       <div className="studio-header">
                         <div className="studio-kicker-row">
                           <span className="section-kicker">
-                            {dict.brandName} · {getExerciseLabel(exerciseId, dict)}
+                            {getExerciseLabel(exerciseId, dict)}
                           </span>
                           <span className="status-tag valid">{dict.provenanceMeasured}</span>
                         </div>
@@ -1510,7 +1619,11 @@ export default function App() {
                           <IconRefresh size={15} />
                           <span>{dict.btnRetryCamera}</span>
                         </button>
-                        <button type="button" className="btn-secondary" onClick={handleStopWithoutSave}>
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          onClick={handleStopWithoutSave}
+                        >
                           {dict.stopCamera}
                         </button>
                       </div>
@@ -1525,11 +1638,11 @@ export default function App() {
                         {effectiveCue.tone === 'valid' ? (
                           <IconCheck size={16} />
                         ) : effectiveCue.tone === 'rejected' ? (
-                          <IconRejectDiamond size={14} />
+                          <IconRejectDiamond size={13} />
                         ) : effectiveCue.tone === 'info' ? (
-                          <IconPauseCircle size={16} />
+                          <IconPauseCircle size={15} />
                         ) : (
-                          <IconTarget size={16} />
+                          <IconTarget size={15} />
                         )}
                       </span>
                     )}
@@ -1558,43 +1671,48 @@ export default function App() {
               <aside className="rail">
                 {!isWorkoutLive ? (
                   <>
-                    <section className="panel coach-brief-panel" aria-label={dict.coachBriefTitle}>
+                    <section className="coach-sheet" aria-label={dict.coachBriefTitle}>
                       <div className="panel-title-row" style={{ marginBottom: 0 }}>
                         <h2 className="panel-title">{dict.coachBriefTitle}</h2>
-                        <span className="status-tag gold">{getExerciseLabel(exerciseId, dict)}</span>
+                        <span className="status-tag bronze">
+                          {getExerciseLabel(exerciseId, dict)}
+                        </span>
                       </div>
 
-                      <div className="coach-block">
+                      <div className="coach-section">
                         <h3 className="coach-block-title">{dict.coachPositioningTitle}</h3>
-                        <ul className="coach-list">
-                          <li>{isSitup ? dict.situpGuideTip1 : dict.guideTip1}</li>
-                          <li>{isSitup ? dict.situpGuideTip2 : dict.guideTip2}</li>
-                          <li>{isSitup ? dict.situpGuideTip3 : dict.guideTip3}</li>
-                        </ul>
+                        <ol className="numbered-step-list">
+                          {(isSitup
+                            ? [dict.situpGuideTip1, dict.situpGuideTip2, dict.situpGuideTip3]
+                            : [dict.guideTip1, dict.guideTip2, dict.guideTip3]
+                          ).map((tip, idx) => (
+                            <li key={tip} className="numbered-step">
+                              <span className="step-num tabular">0{idx + 1}</span>
+                              <span>{tip}</span>
+                            </li>
+                          ))}
+                        </ol>
                       </div>
 
-                      <div className="coach-block">
+                      <div className="coach-section">
                         <h3 className="coach-block-title">{dict.coachAssessingTitle}</h3>
                         <p className="muted-note">
                           {isSitup ? dict.situpAssessingSummary : dict.squatAssessingSummary}
                         </p>
                       </div>
 
-                      <div className="coach-block">
+                      <div className="coach-section">
                         <h3 className="coach-block-title">{dict.coachMistakesTitle}</h3>
                         <ul className="mistake-list">
                           {(isSitup ? dict.situpMistakes : dict.squatMistakes).map((item) => (
                             <li key={item} className="mistake-item">
-                              <span className="mistake-marker" aria-hidden="true">
-                                <IconRejectDiamond size={11} />
-                              </span>
-                              <span>{item}</span>
+                              {item}
                             </li>
                           ))}
                         </ul>
                       </div>
 
-                      <div className="coach-block">
+                      <div className="coach-section">
                         <details className="drawer-details">
                           <summary>
                             <span>{dict.uploadGuideTitle}</span>
@@ -1613,59 +1731,42 @@ export default function App() {
                           </div>
                         </details>
                       </div>
-                    </section>
 
-                    <section className="panel">
-                      <details className="drawer-details">
-                        <summary>
-                          <span>{dict.telemetryToggle}</span>
-                          <span className="drawer-chevron" aria-hidden="true">
-                            <IconChevronDown size={15} />
-                          </span>
-                        </summary>
-                        <p className="muted-note" style={{ marginTop: 6 }}>
-                          {dict.telemetryNote}
-                        </p>
-                        <div className="telemetry-grid">
-                          <div className="telemetry-cell">
-                            <span>{dict.delegateLabel}</span>
-                            <strong>{telemetry.activeDelegate}</strong>
+                      <div className="coach-section">
+                        <details className="drawer-details">
+                          <summary>
+                            <span>{dict.telemetryToggle}</span>
+                            <span className="drawer-chevron" aria-hidden="true">
+                              <IconChevronDown size={15} />
+                            </span>
+                          </summary>
+                          <p className="muted-note" style={{ marginTop: 6 }}>
+                            {dict.telemetryNote}
+                          </p>
+                          <div className="telemetry-grid">
+                            <div className="telemetry-cell">
+                              <span>{dict.delegateLabel}</span>
+                              <strong>{telemetry.activeDelegate}</strong>
+                            </div>
+                            <div className="telemetry-cell">
+                              <span>{dict.fpsLabel}</span>
+                              <strong className="tabular">—</strong>
+                            </div>
                           </div>
-                          <div className="telemetry-cell">
-                            <span>{dict.fpsLabel}</span>
-                            <strong className="tabular">—</strong>
-                          </div>
-                        </div>
-                      </details>
+                        </details>
+                      </div>
                     </section>
                   </>
                 ) : (
                   <>
-                    <section className="panel score-panel" aria-label={dict.validRepsLabel}>
-                      <div className="score-panel-head">
-                        <span className="section-kicker">{getExerciseLabel(exerciseId, dict)}</span>
-                        <span className={`status-tag ${manualPaused ? 'caution' : 'valid'}`}>
-                          {manualPaused ? dict.sessionPausedBadge : dict.sessionActiveBadge}
-                        </span>
-                      </div>
-
-                      <div className="counter-hero">
+                    <section className="command-dock" aria-label={dict.validRepsLabel}>
+                      <div className="dock-top-row">
                         <div>
-                          <div className="valid-counter-label">{dict.validRepsLabel}</div>
-                          <div
-                            className={`valid-counter-value tabular ${
-                              validReps > 0 ? 'has-reps' : ''
-                            }`}
-                          >
-                            {validReps}
-                          </div>
-                        </div>
-                        <div className="timer-box">
                           <div className="timer-label">
                             {remainingMs !== null ? dict.timeLeftLabel : dict.elapsedLabel}
                           </div>
                           <div
-                            className={`timer-value tabular ${
+                            className={`dock-clock-value tabular ${
                               remainingMs !== null && remainingMs <= 5000 && remainingMs > 0
                                 ? 'urgent'
                                 : ''
@@ -1674,26 +1775,27 @@ export default function App() {
                             {formatClock(remainingMs ?? elapsedActiveMs)}
                           </div>
                         </div>
+                        <span className={`status-tag ${manualPaused ? 'caution' : 'valid'}`}>
+                          {manualPaused ? dict.sessionPausedBadge : dict.sessionActiveBadge}
+                        </span>
                       </div>
 
-                      <div className="sub-counters">
-                        <div className="sub-stat is-reject">
-                          <span className="sub-stat-label">
-                            <IconRejectDiamond size={11} />
-                            <span>{dict.rejectedLabel}</span>
-                          </span>
-                          <span className="sub-stat-value rejected tabular">{invalidReps}</span>
+                      <div className="dock-stats-strip">
+                        <div className="dock-stat">
+                          <span className="dock-stat-label">{dict.validRepsLabel}</span>
+                          <span className="dock-stat-val valid tabular">{validReps}</span>
                         </div>
-                        <div className="sub-stat is-unscored">
-                          <span className="sub-stat-label">
-                            <IconPauseCircle size={13} />
-                            <span>{dict.unscoredLabel}</span>
-                          </span>
-                          <span className="sub-stat-value info tabular">{unscoredCount}</span>
+                        <div className="dock-stat">
+                          <span className="dock-stat-label">{dict.rejectedLabel}</span>
+                          <span className="dock-stat-val rejected tabular">{invalidReps}</span>
+                        </div>
+                        <div className="dock-stat">
+                          <span className="dock-stat-label">{dict.unscoredLabel}</span>
+                          <span className="dock-stat-val info tabular">{unscoredCount}</span>
                         </div>
                       </div>
 
-                      <div className="rom-block">
+                      <div>
                         <div className="rom-header">
                           <span>{isSitup ? dict.situpRomGaugeLabel : dict.depthGaugeLabel}</span>
                           <span className="tabular">{romPct}%</span>
@@ -1769,9 +1871,7 @@ export default function App() {
                               {dict.stopCamera}
                             </button>
                           </div>
-                          <p className="muted-note" style={{ marginTop: 8 }}>
-                            {dict.restartCountHint}
-                          </p>
+                          <p className="muted-note">{dict.restartCountHint}</p>
                         </>
                       )}
                     </section>
