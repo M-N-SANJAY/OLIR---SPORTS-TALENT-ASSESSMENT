@@ -7,7 +7,9 @@ interface SetupGuideSvgProps {
   dict?: TranslationDictionary
 }
 
-function SquatUnifiedBlueprint() {
+const SVG_FONT = 'Anek Tamil Variable, Anek Latin Variable, sans-serif'
+
+function SquatUnifiedBlueprint({ labels }: { labels: TranslationDictionary['demoSvg'] }) {
   return (
     <svg
       className="demo-unified-svg"
@@ -15,7 +17,7 @@ function SquatUnifiedBlueprint() {
       height="186"
       viewBox="0 0 520 186"
       role="img"
-      aria-label="Two-phase squat setup and target depth diagram: standing upright 2 meters away at 35 to 45 degrees, then lowering hips to parallel knee level"
+      aria-label={labels.squatAria}
     >
       <defs>
         <linearGradient id="olirConeGrad" x1="0%" y1="50%" x2="100%" y2="50%">
@@ -33,8 +35,8 @@ function SquatUnifiedBlueprint() {
       <path d="M254 90 L264 90 M261 85 L266 90 L261 95" stroke="#B8A58B" strokeWidth="1.4" fill="none" strokeLinecap="round" strokeLinejoin="round" />
 
       {/* PHASE 01: CALIBRATED START */}
-      <text x="24" y="26" fill="#B8A58B" fontSize="10" fontWeight="700" fontFamily="Anek Latin Variable, sans-serif">
-        01 · START
+      <text x="24" y="26" fill="#B8A58B" fontSize="9.5" fontWeight="700" fontFamily={SVG_FONT}>
+        {labels.squatStartTag}
       </text>
       {/* Camera silhouette */}
       <polygon points="62,74 176,34 176,150 62,92" fill="url(#olirConeGrad)" />
@@ -42,8 +44,8 @@ function SquatUnifiedBlueprint() {
       <polygon points="60,78 70,72 70,92 60,86" fill="#E9A36F" opacity="0.92" />
       {/* Distance label */}
       <line x1="68" y1="164" x2="178" y2="164" stroke="var(--demo-muted)" strokeWidth="1" />
-      <text x="123" y="176" textAnchor="middle" fill="var(--demo-muted)" fontSize="9.5" fontFamily="Anek Latin Variable, sans-serif">
-        ~2.0 m · 35°–45°
+      <text x="123" y="176" textAnchor="middle" fill="var(--demo-muted)" fontSize="9" fontFamily={SVG_FONT}>
+        {labels.squatDistTag}
       </text>
       {/* Upright figure */}
       <circle cx="182" cy="48" r="9.5" fill="var(--demo-figure)" />
@@ -53,23 +55,23 @@ function SquatUnifiedBlueprint() {
       <line x1="180" y1="122" x2="182" y2="147" stroke="#E9A36F" strokeWidth="4.6" strokeLinecap="round" />
       <line x1="182" y1="147" x2="195" y2="147" stroke="var(--demo-figure)" strokeWidth="3.6" strokeLinecap="round" />
       <circle cx="182" cy="96" r="3.6" fill="#10141C" stroke="#E9A36F" strokeWidth="1.8" />
-      <text x="182" y="30" textAnchor="middle" fill="#E9A36F" fontSize="9.5" fontWeight="700" fontFamily="Anek Latin Variable, sans-serif">
-        ~1s hold
+      <text x="182" y="30" textAnchor="middle" fill="#E9A36F" fontSize="9" fontWeight="700" fontFamily={SVG_FONT}>
+        {labels.squatHoldTag}
       </text>
 
       {/* PHASE 02: VALIDATED TARGET */}
-      <text x="282" y="26" fill="#66CFA0" fontSize="10" fontWeight="700" fontFamily="Anek Latin Variable, sans-serif">
-        02 · PARALLEL
+      <text x="278" y="26" fill="#66CFA0" fontSize="9.5" fontWeight="700" fontFamily={SVG_FONT}>
+        {labels.squatTargetTag}
       </text>
       {/* Shallow rejected reference */}
-      <line x1="284" y1="84" x2="438" y2="84" stroke="#E75B5B" strokeWidth="1.2" strokeDasharray="4 4" opacity="0.82" />
-      <text x="284" y="76" fill="#F28585" fontSize="8.4" fontWeight="600" fontFamily="Anek Latin Variable, sans-serif">
-        shallow (rejected)
+      <line x1="278" y1="84" x2="438" y2="84" stroke="#E5485B" strokeWidth="1.2" strokeDasharray="4 4" opacity="0.88" />
+      <text x="278" y="75" fill="#FF8594" fontSize="8.2" fontWeight="600" fontFamily={SVG_FONT}>
+        {labels.squatShallowTag}
       </text>
       {/* Parallel accepted line */}
-      <line x1="284" y1="108" x2="452" y2="108" stroke="#38C988" strokeWidth="1.5" strokeDasharray="4 3" opacity="0.92" />
-      <text x="284" y="122" fill="#66CFA0" fontSize="8.6" fontWeight="700" fontFamily="Anek Latin Variable, sans-serif">
-        parallel depth
+      <line x1="278" y1="108" x2="452" y2="108" stroke="#38C988" strokeWidth="1.5" strokeDasharray="4 3" opacity="0.92" />
+      <text x="278" y="122" fill="#66CFA0" fontSize="8.4" fontWeight="700" fontFamily={SVG_FONT}>
+        {labels.squatParallelTag}
       </text>
       {/* Squatted figure */}
       <circle cx="386" cy="58" r="9.5" fill="var(--demo-figure)" />
@@ -83,14 +85,14 @@ function SquatUnifiedBlueprint() {
       {/* Vertical motion cue */}
       <path d="M466 64 L466 108" stroke="#F07859" strokeWidth="1.6" strokeLinecap="round" />
       <polygon points="466,114 461,105 471,105" fill="#F07859" />
-      <text x="392" y="176" textAnchor="middle" fill="var(--demo-muted)" fontSize="9.5" fontFamily="Anek Latin Variable, sans-serif">
-        hip crease ≤ knee → stand fully tall
+      <text x="392" y="176" textAnchor="middle" fill="var(--demo-muted)" fontSize="9" fontFamily={SVG_FONT}>
+        {labels.squatBottomCue}
       </text>
     </svg>
   )
 }
 
-function SitupUnifiedBlueprint() {
+function SitupUnifiedBlueprint({ labels }: { labels: TranslationDictionary['demoSvg'] }) {
   return (
     <svg
       className="demo-unified-svg"
@@ -98,7 +100,7 @@ function SitupUnifiedBlueprint() {
       height="186"
       viewBox="0 0 520 186"
       role="img"
-      aria-label="Two-phase sit-up setup and target rise diagram: low side camera showing athlete supine with bent knees, then curling torso at least 54 degrees toward knees"
+      aria-label={labels.situpAria}
     >
       <defs>
         <linearGradient id="olirSitupCone" x1="0%" y1="50%" x2="100%" y2="50%">
@@ -113,8 +115,8 @@ function SitupUnifiedBlueprint() {
       <path d="M254 90 L264 90 M261 85 L266 90 L261 95" stroke="#B8A58B" strokeWidth="1.4" fill="none" strokeLinecap="round" strokeLinejoin="round" />
 
       {/* PHASE 01: SUPINE START */}
-      <text x="24" y="26" fill="#B8A58B" fontSize="10" fontWeight="700" fontFamily="Anek Latin Variable, sans-serif">
-        01 · SUPINE START
+      <text x="24" y="26" fill="#B8A58B" fontSize="9.5" fontWeight="700" fontFamily={SVG_FONT}>
+        {labels.situpStartTag}
       </text>
       <polygon points="56,114 218,76 218,144 56,130" fill="url(#olirSitupCone)" />
       <rect x="30" y="112" width="24" height="19" rx="4" fill="#1E2430" stroke="#F07859" strokeWidth="1.5" />
@@ -126,20 +128,20 @@ function SitupUnifiedBlueprint() {
       <line x1="180" y1="96" x2="208" y2="138" stroke="#E9A36F" strokeWidth="4.6" strokeLinecap="round" />
       <line x1="208" y1="138" x2="222" y2="138" stroke="var(--demo-figure)" strokeWidth="3.6" strokeLinecap="round" />
       <circle cx="152" cy="136" r="3.6" fill="#10141C" stroke="#E9A36F" strokeWidth="1.8" />
-      <text x="132" y="170" textAnchor="middle" fill="var(--demo-muted)" fontSize="9.5" fontFamily="Anek Latin Variable, sans-serif">
-        low camera · 45°–90° side (~2.0 m)
+      <text x="132" y="170" textAnchor="middle" fill="var(--demo-muted)" fontSize="9" fontFamily={SVG_FONT}>
+        {labels.situpCamTag}
       </text>
 
       {/* PHASE 02: TARGET RISE */}
-      <text x="282" y="26" fill="#66CFA0" fontSize="10" fontWeight="700" fontFamily="Anek Latin Variable, sans-serif">
-        02 · TOP VALIDATED
+      <text x="278" y="26" fill="#66CFA0" fontSize="9.5" fontWeight="700" fontFamily={SVG_FONT}>
+        {labels.situpTargetTag}
       </text>
       {/* Flat supine ghost */}
       <line x1="306" y1="135" x2="366" y2="135" stroke="var(--demo-muted)" strokeWidth="2.8" strokeDasharray="3 4" opacity="0.55" />
       {/* Rise angle arc */}
       <path d="M326 135 A 44 44 0 0 1 350 92" fill="none" stroke="#F07859" strokeWidth="1.8" strokeDasharray="3 2" />
-      <text x="308" y="96" fill="#F07859" fontSize="10.5" fontWeight="700" fontFamily="Anek Latin Variable, sans-serif">
-        ≥ 54°
+      <text x="308" y="96" fill="#F07859" fontSize="10.5" fontWeight="700" fontFamily={SVG_FONT}>
+        {labels.situpAngleTag}
       </text>
       {/* Curled torso */}
       <circle cx="348" cy="74" r="8.5" fill="var(--demo-figure)" />
@@ -151,11 +153,34 @@ function SitupUnifiedBlueprint() {
       {/* Grounded contact markers */}
       <line x1="358" y1="147" x2="378" y2="147" stroke="#38C988" strokeWidth="2.5" strokeLinecap="round" />
       <line x1="424" y1="147" x2="446" y2="147" stroke="#38C988" strokeWidth="2.5" strokeLinecap="round" />
-      <text x="392" y="170" textAnchor="middle" fill="var(--demo-muted)" fontSize="9.5" fontFamily="Anek Latin Variable, sans-serif">
-        hips &amp; feet grounded → lower fully flat
+      <text x="392" y="170" textAnchor="middle" fill="var(--demo-muted)" fontSize="9" fontFamily={SVG_FONT}>
+        {labels.situpBottomCue}
       </text>
     </svg>
   )
+}
+
+const DEFAULT_SVG_LABELS: TranslationDictionary['demoSvg'] = {
+  squatStartTag: '01 · START',
+  squatHoldTag: '~1s hold',
+  squatDistTag: '~2.0 m · 35°–45°',
+  squatTargetTag: '02 · PARALLEL',
+  squatShallowTag: 'shallow (rejected)',
+  squatParallelTag: 'parallel depth',
+  squatBottomCue: 'hip crease ≤ knee → stand fully tall',
+  squatAria:
+    'Two-phase squat setup and target depth diagram: standing upright 2 meters away at 35 to 45 degrees, then lowering hips to parallel knee level',
+  situpStartTag: '01 · SUPINE START',
+  situpCamTag: 'low camera · 45°–90° side (~2.0 m)',
+  situpTargetTag: '02 · TOP VALIDATED',
+  situpAngleTag: '≥ 54°',
+  situpBottomCue: 'hips & feet grounded → lower fully flat',
+  situpAria:
+    'Two-phase sit-up setup and target rise diagram: low side camera showing athlete supine with bent knees, then curling torso at least 54 degrees toward knees',
+  compactSquatDist: '~2.0 m · 35°–45°',
+  compactSitupDist: '~2.0 m · 45°–90°',
+  pipSquatAria: 'Squat target form reference',
+  pipSitupAria: 'Sit-up target form reference',
 }
 
 export function SetupGuideSvg({
@@ -164,6 +189,7 @@ export function SetupGuideSvg({
   dict,
 }: SetupGuideSvgProps) {
   const isSitup = exerciseId === 'situp'
+  const labels = dict?.demoSvg ?? DEFAULT_SVG_LABELS
 
   if (variant === 'pip') {
     return (
@@ -172,7 +198,7 @@ export function SetupGuideSvg({
         height="50"
         viewBox="0 0 68 50"
         role="img"
-        aria-label={isSitup ? 'Sit-up target form reference' : 'Squat target form reference'}
+        aria-label={isSitup ? labels.pipSitupAria : labels.pipSquatAria}
       >
         <rect x="0" y="0" width="68" height="50" fill="rgba(13, 16, 23, 0.9)" />
         <line x1="8" y1="42" x2="60" y2="42" stroke="#39434D" strokeWidth="1" />
@@ -203,7 +229,11 @@ export function SetupGuideSvg({
           <span className="demo-theater-title">{dict.demoSectionTitle}</span>
           <span className="status-tag">{dict.demoStaticBadge}</span>
         </div>
-        {isSitup ? <SitupUnifiedBlueprint /> : <SquatUnifiedBlueprint />}
+        {isSitup ? (
+          <SitupUnifiedBlueprint labels={labels} />
+        ) : (
+          <SquatUnifiedBlueprint labels={labels} />
+        )}
         <div className="demo-captions-row">
           <div className="demo-caption-col">
             <span className="demo-caption-label">{dict.demoPhase1Label}</span>
@@ -229,7 +259,7 @@ export function SetupGuideSvg({
         height="88"
         viewBox="0 0 220 136"
         role="img"
-        aria-label="Low floor-level side camera 2 meters away showing supine athlete with bent knees"
+        aria-label={labels.situpAria}
       >
         <rect x="1" y="1" width="218" height="134" rx="10" fill="var(--demo-bg)" stroke="var(--demo-line)" />
         <line x1="14" y1="100" x2="206" y2="100" stroke="var(--demo-line)" strokeWidth="2" />
@@ -239,8 +269,8 @@ export function SetupGuideSvg({
         <line x1="88" y1="92" x2="128" y2="94" stroke="var(--demo-figure)" strokeWidth="5" strokeLinecap="round" />
         <line x1="128" y1="94" x2="152" y2="62" stroke="#38C988" strokeWidth="5" strokeLinecap="round" />
         <line x1="152" y1="62" x2="176" y2="96" stroke="#38C988" strokeWidth="5" strokeLinecap="round" />
-        <text x="110" y="122" textAnchor="middle" fill="var(--demo-muted)" fontSize="12" fontFamily="Anek Latin Variable, sans-serif">
-          ~2.0 m · 45°–90°
+        <text x="110" y="122" textAnchor="middle" fill="var(--demo-muted)" fontSize="11.5" fontFamily={SVG_FONT}>
+          {labels.compactSitupDist}
         </text>
       </svg>
     )
@@ -252,7 +282,7 @@ export function SetupGuideSvg({
       height="88"
       viewBox="0 0 220 136"
       role="img"
-      aria-label="Camera positioned 2 meters away at a 35 to 45 degree diagonal angle showing full body"
+      aria-label={labels.squatAria}
     >
       <rect x="1" y="1" width="218" height="134" rx="10" fill="var(--demo-bg)" stroke="var(--demo-line)" />
       <line x1="14" y1="112" x2="206" y2="112" stroke="var(--demo-line)" strokeWidth="2" />
@@ -263,8 +293,8 @@ export function SetupGuideSvg({
       <line x1="150" y1="48" x2="164" y2="80" stroke="var(--demo-figure)" strokeWidth="5" strokeLinecap="round" />
       <line x1="164" y1="80" x2="132" y2="81" stroke="#38C988" strokeWidth="5" strokeLinecap="round" />
       <line x1="132" y1="81" x2="140" y2="110" stroke="#38C988" strokeWidth="5" strokeLinecap="round" />
-      <text x="110" y="128" textAnchor="middle" fill="var(--demo-muted)" fontSize="12" fontFamily="Anek Latin Variable, sans-serif">
-        ~2.0 m · 35°–45°
+      <text x="110" y="128" textAnchor="middle" fill="var(--demo-muted)" fontSize="11.5" fontFamily={SVG_FONT}>
+        {labels.compactSquatDist}
       </text>
     </svg>
   )

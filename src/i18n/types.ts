@@ -143,6 +143,26 @@ export interface TranslationDictionary {
   demoSquatPhase2Desc: string
   demoSitupPhase1Desc: string
   demoSitupPhase2Desc: string
+  demoSvg: {
+    squatStartTag: string
+    squatHoldTag: string
+    squatDistTag: string
+    squatTargetTag: string
+    squatShallowTag: string
+    squatParallelTag: string
+    squatBottomCue: string
+    squatAria: string
+    situpStartTag: string
+    situpCamTag: string
+    situpTargetTag: string
+    situpAngleTag: string
+    situpBottomCue: string
+    situpAria: string
+    compactSquatDist: string
+    compactSitupDist: string
+    pipSquatAria: string
+    pipSitupAria: string
+  }
   coachBriefTitle: string
   coachPositioningTitle: string
   coachExecutionTitle: string

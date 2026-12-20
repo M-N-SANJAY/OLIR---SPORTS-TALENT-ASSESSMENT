@@ -32,6 +32,7 @@ import {
   type GenderOption,
   type SportInterestPreset,
 } from '../profile/athleteProfile'
+import { IconRejectDiamond } from './Icons'
 
 interface AthleteProfileViewProps {
   profile: AthleteProfile | null
@@ -591,13 +592,11 @@ export function AthleteProfileView({
           </form>
         ) : (
           profile && (() => {
-            const volTotal =
-              overview.squatValidReps + overview.situpValidReps + overview.totalInvalidReps
+            const volTotal = overview.squatValidReps + overview.situpValidReps
             const volR = 52
             const volC = 2 * Math.PI * volR
             const squatLen = volTotal > 0 ? volC * (overview.squatValidReps / volTotal) : 0
             const situpLen = volTotal > 0 ? volC * (overview.situpValidReps / volTotal) : 0
-            const invalidLen = volTotal > 0 ? volC * (overview.totalInvalidReps / volTotal) : 0
             const metaParts = [
               profile.location,
               profile.ageRange ? p.ageRangeOptions[profile.ageRange] : '',
@@ -661,7 +660,7 @@ export function AthleteProfileView({
                           cy="68"
                           r={volR}
                           fill="none"
-                          stroke="#F07859"
+                          stroke="var(--series-squat-valid)"
                           strokeWidth="12"
                           strokeDasharray={`${squatLen} ${volC}`}
                           strokeDashoffset={0}
@@ -674,23 +673,10 @@ export function AthleteProfileView({
                           cy="68"
                           r={volR}
                           fill="none"
-                          stroke="#E9A36F"
+                          stroke="var(--series-situp-valid)"
                           strokeWidth="12"
                           strokeDasharray={`${situpLen} ${volC}`}
                           strokeDashoffset={-squatLen}
-                          transform="rotate(-90 68 68)"
-                        />
-                      )}
-                      {invalidLen > 0 && (
-                        <circle
-                          cx="68"
-                          cy="68"
-                          r={volR}
-                          fill="none"
-                          stroke="var(--status-reject-chart)"
-                          strokeWidth="12"
-                          strokeDasharray={`${invalidLen} ${volC}`}
-                          strokeDashoffset={-(squatLen + situpLen)}
                           transform="rotate(-90 68 68)"
                         />
                       )}
@@ -712,24 +698,27 @@ export function AthleteProfileView({
                   <div className="ap-volume-legend">
                     <div className="ap-vol-row">
                       <span className="ap-vol-key">
-                        <span className="ap-vol-swatch" style={{ background: '#F07859' }} />
+                        <span
+                          className="ap-vol-swatch"
+                          style={{ background: 'var(--series-squat-valid)' }}
+                        />
                         <span>{dict.exerciseSquat}</span>
                       </span>
                       <strong className="tabular">{overview.squatValidReps}</strong>
                     </div>
                     <div className="ap-vol-row">
                       <span className="ap-vol-key">
-                        <span className="ap-vol-swatch" style={{ background: '#E9A36F' }} />
+                        <span
+                          className="ap-vol-swatch"
+                          style={{ background: 'var(--series-situp-valid)' }}
+                        />
                         <span>{dict.exerciseSitup}</span>
                       </span>
                       <strong className="tabular">{overview.situpValidReps}</strong>
                     </div>
-                    <div className="ap-vol-row">
+                    <div className="ap-vol-row ap-vol-rejected-sep">
                       <span className="ap-vol-key">
-                        <span
-                          className="ap-vol-swatch"
-                          style={{ background: 'var(--status-reject-chart)' }}
-                        />
+                        <IconRejectDiamond size={11} />
                         <span>{dict.rejectedLabel}</span>
                       </span>
                       <strong className="tabular">{overview.totalInvalidReps}</strong>

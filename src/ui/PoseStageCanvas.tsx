@@ -147,7 +147,7 @@ function drawOverlay(
 
     ctx.beginPath()
     ctx.arc(p.x * width, p.y * height, jointR - 0.3, 0, Math.PI * 2)
-    ctx.fillStyle = vis >= 0.55 ? accent : '#E75B5B'
+    ctx.fillStyle = vis >= 0.55 ? accent : '#E5485B'
     ctx.fill()
   }
 

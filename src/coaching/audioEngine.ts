@@ -20,6 +20,9 @@ export class AudioEngine {
   private availabilityCache: Map<string, boolean>
   private currentAudio: HTMLAudioElement | null
   private speechRequestId: number
+  private manifestClips: Record<Language, Set<string>> | null
+  private manifestPromise: Promise<Record<Language, Set<string>> | null> | null
+  private manifestFallbackMode: boolean
 
   constructor(initialMuted = false) {
     this.muted = initialMuted
@@ -27,6 +30,9 @@ export class AudioEngine {
     this.availabilityCache = new Map()
     this.currentAudio = null
     this.speechRequestId = 0
+    this.manifestClips = null
+    this.manifestPromise = null
+    this.manifestFallbackMode = false
   }
 
   setMuted(muted: boolean): void {
@@ -111,9 +117,57 @@ export class AudioEngine {
     }
   }
 
-  private async hasClip(url: string): Promise<boolean> {
+  private async loadManifest(): Promise<Record<Language, Set<string>> | null> {
+    if (this.manifestClips !== null) return this.manifestClips
+    if (this.manifestFallbackMode) return null
+    if (!this.manifestPromise) {
+      this.manifestPromise = (async () => {
+        try {
+          const res = await fetch('/audio/manifest.json')
+          const contentType = (res.headers.get('content-type') ?? '').toLowerCase()
+          if (!res.ok || !contentType.includes('application/json')) {
+            this.manifestFallbackMode = true
+            return null
+          }
+          const data = (await res.json()) as {
+            clips?: { en?: unknown; ta?: unknown }
+          }
+          if (!Array.isArray(data?.clips?.en) || !Array.isArray(data?.clips?.ta)) {
+            this.manifestFallbackMode = true
+            return null
+          }
+          const clips: Record<Language, Set<string>> = {
+            en: new Set(data.clips.en.filter((x): x is string => typeof x === 'string')),
+            ta: new Set(data.clips.ta.filter((x): x is string => typeof x === 'string')),
+          }
+          this.manifestClips = clips
+          return clips
+        } catch {
+          this.manifestFallbackMode = true
+          return null
+        } finally {
+          this.manifestPromise = null
+        }
+      })()
+    }
+    return this.manifestPromise
+  }
+
+  private async hasClip(lang: Language, cueId: string): Promise<boolean> {
+    const url = `/audio/${lang}/${cueId}.mp3`
+    if (this.manifestClips !== null) {
+      return this.manifestClips[lang].has(cueId)
+    }
     const cached = this.availabilityCache.get(url)
     if (cached !== undefined) return cached
+    if (!this.manifestFallbackMode) {
+      const clips = await this.loadManifest()
+      if (clips !== null) {
+        return clips[lang].has(cueId)
+      }
+      this.availabilityCache.set(url, false)
+      return false
+    }
     try {
       const res = await fetch(url, { method: 'HEAD' })
       const ok = res.ok && !(res.headers.get('content-type') ?? '').includes('text/html')
@@ -156,7 +210,7 @@ export class AudioEngine {
     if (this.muted) return 'muted'
     if (typeof window === 'undefined') return 'tones_only'
 
-    const hasPrecomputed = await this.hasClip(`/audio/${lang}/calib_done.mp3`)
+    const hasPrecomputed = await this.hasClip(lang, 'calib_done')
     if (hasPrecomputed) return 'voice_ready'
 
     if ('speechSynthesis' in window) {
@@ -205,7 +259,7 @@ export class AudioEngine {
 
     const url = `/audio/${lang}/${cueId}.mp3`
     void (async () => {
-      const exists = await this.hasClip(url)
+      const exists = await this.hasClip(lang, cueId)
       if (this.muted || reqId !== this.speechRequestId) return
       if (exists) {
         this.cancelActivePlayback()

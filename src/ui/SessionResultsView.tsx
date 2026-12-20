@@ -9,7 +9,7 @@ import {
   type SitupAttemptRecord,
 } from '../exercises/situp/situpTypes'
 import { RepOutcome, WorkoutMode, type RepAttemptRecord } from '../exercises/types'
-import type { TranslationDictionary } from '../i18n/types'
+import type { Language, TranslationDictionary } from '../i18n/types'
 import { IconDownload, IconTrash } from './Icons'
 import { RepTimelineSvg } from './RepTimelineSvg'
 
@@ -214,6 +214,7 @@ interface SessionResultsViewProps {
   session: AnyStoredSession | null
   history: readonly AnyStoredSession[]
   athleteName: string
+  lang?: Language
   dict: TranslationDictionary
   sourceVideoFile?: File | null
   onSelectSession: (session: AnyStoredSession) => void
@@ -228,6 +229,7 @@ export function SessionResultsView({
   session,
   history,
   athleteName,
+  lang = 'en',
   dict,
   sourceVideoFile = null,
   onSelectSession,
@@ -278,12 +280,15 @@ export function SessionResultsView({
                 {dict.verificationLabels[session.verificationStatus]}
               </span>
               <span className="muted-note tabular">
-                {new Date(session.endedAtIso).toLocaleString([], {
-                  day: '2-digit',
-                  month: 'short',
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })}
+                {new Date(session.endedAtIso).toLocaleString(
+                  lang === 'ta' ? 'ta-IN' : 'en-IN',
+                  {
+                    day: '2-digit',
+                    month: 'short',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  },
+                )}
               </span>
             </div>
           )}
@@ -551,10 +556,12 @@ export function SessionResultsView({
       <section className="panel" aria-label={dict.historyTitle}>
         <div className="panel-title-row" style={{ flexWrap: 'wrap' }}>
           <h2 className="panel-title">{dict.historyTitle}</h2>
-          <button type="button" className="btn-danger" onClick={onDeleteAll}>
-            <IconTrash size={15} />
-            <span>{dict.deleteAllBtn}</span>
-          </button>
+          {history.length > 0 && (
+            <button type="button" className="btn-danger" onClick={onDeleteAll}>
+              <IconTrash size={15} />
+              <span>{dict.deleteAllBtn}</span>
+            </button>
+          )}
         </div>
 
         {history.length === 0 ? (
@@ -586,10 +593,13 @@ export function SessionResultsView({
                     {dict.verificationLabels[item.verificationStatus]}
                   </span>
                   <span className="muted-note tabular">
-                    {new Date(item.endedAtIso).toLocaleTimeString([], {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
+                    {new Date(item.endedAtIso).toLocaleTimeString(
+                      lang === 'ta' ? 'ta-IN' : 'en-IN',
+                      {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      },
+                    )}
                   </span>
                 </div>
               </button>

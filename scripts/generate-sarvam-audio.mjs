@@ -132,7 +132,24 @@ async function main() {
     }
   }
 
-  console.log('[generate:audio] Done. Local coaching clips saved under public/audio/{en,ta}/.')
+  await writeFile(
+    path.join(rootDir, 'public', 'audio', 'manifest.json'),
+    `${JSON.stringify(
+      {
+        version: 1,
+        generated: true,
+        model: MODEL,
+        clips: {
+          en: Object.keys(PHRASES.en),
+          ta: Object.keys(PHRASES.ta),
+        },
+      },
+      null,
+      2,
+    )}\n`,
+  )
+
+  console.log('[generate:audio] Done. Local coaching clips and manifest saved under public/audio/.')
 }
 
 main().catch((err) => {

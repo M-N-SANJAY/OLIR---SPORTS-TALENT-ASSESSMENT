@@ -13,7 +13,7 @@ html[data-theme='dark'] {
   --bg-canvas: #0d1017;
   --bg-canvas-glow-1: rgba(240, 120, 89, 0.085);
   --bg-canvas-glow-2: rgba(184, 165, 139, 0.055);
-  --bg-topbar: rgba(13, 16, 23, 0.86);
+  --bg-topbar: rgba(13, 16, 23, 0.94);
   --bg-subtle: #11151e;
   --bg-surface: #151923;
   --bg-elevated: #1c2230;
@@ -32,7 +32,7 @@ html[data-theme='dark'] {
   --ink-strong: #faf9f6;
   --ink-primary: #f1efea;
   --ink-secondary: #b4bac4;
-  --ink-muted: #7f8794;
+  --ink-muted: #8b93a0;
 
   /* Performance Accents (Coral-to-Amber primary, Muted Bronze heritage) */
   --accent-coral: #f07859;
@@ -52,11 +52,11 @@ html[data-theme='dark'] {
   --status-valid-bg: rgba(53, 183, 121, 0.13);
   --status-valid-border: rgba(53, 183, 121, 0.38);
 
-  --status-reject-fill: #e75b5b;
-  --status-reject-text: #f28585;
-  --status-reject-chart: #e75b5b;
-  --status-reject-bg: rgba(231, 91, 91, 0.13);
-  --status-reject-border: rgba(231, 91, 91, 0.42);
+  --status-reject-fill: #e5485b;
+  --status-reject-text: #ff8594;
+  --status-reject-chart: #e5485b;
+  --status-reject-bg: rgba(229, 72, 91, 0.13);
+  --status-reject-border: rgba(229, 72, 91, 0.42);
 
   --status-caution-fill: #e9a36f;
   --status-caution-text: #f0b588;
@@ -105,6 +105,21 @@ html[data-theme='dark'] {
   --radius-lg: 16px;
   --radius-stage: 18px;
   --radius-pill: 999px;
+
+  /* Valid exercise series & approved system scales */
+  --series-squat-valid: #f07859;
+  --series-situp-valid: #38c988;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --ease-out-athletic: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 150ms;
+  --dur-normal: 220ms;
+  --touch-target-min: 48px;
 }
 
 html[data-theme='light'] {
@@ -114,7 +129,7 @@ html[data-theme='light'] {
   --bg-canvas: #f1efea;
   --bg-canvas-glow-1: rgba(240, 120, 89, 0.075);
   --bg-canvas-glow-2: rgba(57, 67, 77, 0.045);
-  --bg-topbar: rgba(241, 239, 234, 0.9);
+  --bg-topbar: rgba(241, 239, 234, 0.95);
   --bg-subtle: #e7e4dc;
   --bg-surface: #faf9f6;
   --bg-elevated: #ffffff;
@@ -149,11 +164,14 @@ html[data-theme='light'] {
   --status-valid-bg: rgba(36, 138, 91, 0.1);
   --status-valid-border: rgba(36, 138, 91, 0.34);
 
-  --status-reject-fill: #c93b3b;
-  --status-reject-text: #b22e2e;
-  --status-reject-chart: #c93b3b;
-  --status-reject-bg: rgba(201, 59, 59, 0.09);
-  --status-reject-border: rgba(201, 59, 59, 0.35);
+  --status-reject-fill: #c2273b;
+  --status-reject-text: #a91e30;
+  --status-reject-chart: #c2273b;
+  --status-reject-bg: rgba(194, 39, 59, 0.09);
+  --status-reject-border: rgba(194, 39, 59, 0.35);
+
+  --series-squat-valid: #d95c3e;
+  --series-situp-valid: #1f8254;
 
   --status-caution-fill: #b86c2f;
   --status-caution-text: #94511a;
@@ -1991,9 +2009,9 @@ html[lang='ta'] .scorecard-warm .scorecard-brand {
 }
 
 html[data-theme='light'] .scorecard-warm .btn-secondary {
-  background: var(--accent-gradient);
-  border-color: transparent;
-  color: #111318;
+  background: rgba(245, 243, 238, 0.1);
+  border-color: rgba(245, 243, 238, 0.28);
+  color: #f5f3ee;
 }
 
 .video-failure-card {
@@ -2644,6 +2662,13 @@ html[data-theme='light'] .scorecard-warm .btn-secondary {
   flex-shrink: 0;
 }
 
+.ap-vol-rejected-sep {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+  color: var(--status-reject-text);
+}
+
 .ap-avatar {
   width: 52px;
   height: 52px;
@@ -2664,6 +2689,7 @@ html[data-theme='light'] .scorecard-warm .btn-secondary {
 
 .ap-avatar-charcoal {
   background: linear-gradient(145deg, #2b3242, #151923);
+  border: 1.5px solid var(--border-strong);
   color: #f1efea;
 }
 
@@ -3544,6 +3570,11 @@ html[data-theme='light'] .scorecard-warm .btn-secondary {
   .chip-btn,
   .tab-btn,
   .seg-pill,
+  .btn-primary,
+  .btn-secondary,
+  .btn-danger,
+  .file-btn-label,
+  .stage-pip-btn,
   .name-input,
   .history-row,
   .timeline-compact-dismiss,
@@ -3555,17 +3586,19 @@ html[data-theme='light'] .scorecard-warm .btn-secondary {
   .ap-input,
   .ap-select,
   .ap-history-row,
+  .ap-tag-remove,
   .rep-tick-btn {
-    min-height: 46px;
+    min-height: 48px;
   }
 
   .chip-btn,
-  .timeline-compact-dismiss {
-    min-width: 44px;
+  .timeline-compact-dismiss,
+  .ap-tag-remove {
+    min-width: 48px;
   }
 
   .drawer-details summary {
-    min-height: 44px;
+    min-height: 48px;
   }
 }
 

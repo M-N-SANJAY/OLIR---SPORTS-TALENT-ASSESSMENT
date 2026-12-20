@@ -1235,6 +1235,7 @@ export default function App() {
             session={selectedSession}
             history={sessions}
             athleteName={athleteName}
+            lang={lang}
             dict={dict}
             sourceVideoFile={
               selectedSession && ephemeralVideo?.sessionId === selectedSession.sessionId
@@ -1440,7 +1441,7 @@ export default function App() {
                               title={dict.demoStaticBadge}
                             >
                               {showLivePip ? (
-                                <SetupGuideSvg exerciseId={exerciseId} variant="pip" />
+                                <SetupGuideSvg exerciseId={exerciseId} variant="pip" dict={dict} />
                               ) : (
                                 <span>{dict.demoStaticBadge}</span>
                               )}
@@ -1894,7 +1895,7 @@ export default function App() {
                           </span>
                         </summary>
                         <div className="guide-card">
-                          <SetupGuideSvg exerciseId={exerciseId} variant="compact" />
+                          <SetupGuideSvg exerciseId={exerciseId} variant="compact" dict={dict} />
                           <ul className="guide-list">
                             <li>{isSitup ? dict.situpGuideTip1 : dict.guideTip1}</li>
                             <li>{isSitup ? dict.situpGuideTip2 : dict.guideTip2}</li>

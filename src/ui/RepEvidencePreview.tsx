@@ -107,7 +107,7 @@ function drawEvidenceOverlay(
         opts.faultSelectionReason === EvidenceSelectionReason.DEPTH_ABOVE_PARALLEL_BOUNDARY &&
         hipY < targetHipY
       ) {
-        ctx.fillStyle = 'rgba(231, 91, 91, 0.24)'
+        ctx.fillStyle = 'rgba(229, 72, 91, 0.24)'
         ctx.fillRect(8, hipY, width - 16, Math.max(2, targetHipY - hipY))
       }
 
@@ -119,7 +119,7 @@ function drawEvidenceOverlay(
     }
 
     // Measured hip line.
-    ctx.strokeStyle = opts.isFaultCard ? 'rgba(231, 91, 91, 0.95)' : 'rgba(241, 239, 234, 0.92)'
+    ctx.strokeStyle = opts.isFaultCard ? 'rgba(229, 72, 91, 0.95)' : 'rgba(241, 239, 234, 0.92)'
     ctx.beginPath()
     ctx.moveTo(8, hipY)
     ctx.lineTo(width - 8, hipY)
@@ -137,7 +137,7 @@ function drawEvidenceOverlay(
     ctx.strokeStyle = opts.isFaultCard
       ? opts.isUnscored
         ? 'rgba(126, 168, 209, 0.95)'
-        : 'rgba(231, 91, 91, 0.95)'
+        : 'rgba(229, 72, 91, 0.95)'
       : 'rgba(56, 201, 136, 0.95)'
     ctx.beginPath()
     ctx.moveTo(a.x * width, a.y * height)
@@ -150,11 +150,11 @@ function drawEvidenceOverlay(
     if (j.idx === BLAZEPOSE.NOSE) continue
     ctx.fillStyle =
       j.vis < 0.5
-        ? '#E75B5B'
+        ? '#E5485B'
         : opts.isFaultCard
           ? opts.isUnscored
             ? '#7EA8D1'
-            : '#E75B5B'
+            : '#E5485B'
           : '#38C988'
     ctx.beginPath()
     ctx.arc(j.x * width, j.y * height, 3.2, 0, Math.PI * 2)

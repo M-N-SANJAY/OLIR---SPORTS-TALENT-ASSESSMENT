@@ -1,7 +1,7 @@
 # ஒளிர் (OLIR) — Conversation & Phase Handoff Record
 
-**Last Updated:** 2026-12-20 (Visual Redesign Reset — Firefly-Inspired Midnight-Ink, Warm-Ivory & Coral Design Language)  
-**Current Phase:** `Phase 9B Complete (Visual Redesign Reset Accepted in Headless Chrome — 12 Test Suites, 132/132 Tests, c9182ca Retained as Recovery Checkpoint)`  
+**Last Updated:** 2026-12-20 (UI Rebuild Phase 1 — Approved Design System Tokens, Zero-404 Audio Manifest, Valid-Only Volume Ring & Bilingual Fixes)  
+**Current Phase:** `UI Rebuild Phase 1 Complete (Phase 0 Audit @ 43a1f68; Approved D1-D6; 13 Test Suites, 135/135 Tests, 0 HTTP 404s)`  
 **Canonical Workspace:** `C:\dev\olir`  
 **Workflow Mode:** One active developer, strictly sequential, zero parallel agents/subagents/swarms/worktrees.  
 **Official Brand & Typography:** **ஒளிர்** (Tamil) / **OLIR** (English/Latin) · **Anek Tamil Variable** (`@fontsource-variable/anek-tamil@5.3.1`) & **Anek Latin Variable** (`@fontsource-variable/anek-latin@5.3.1`), bundled locally via Vite for offline rendering.  
@@ -88,11 +88,14 @@
     - **Global Shell & Workout HUD (`src/App.tsx`, `src/index.css`, `src/ui/SetupGuideSvg.tsx`, `src/ui/PoseStageCanvas.tsx`, `src/ui/UploadedVideoStage.tsx`):** Added sticky translucent topbar with recessed pill tabs, quiet tonal utilities (sage active-voice dot), recessed `.session-toolbar`, dynamic `meta[name="theme-color"]` (`#0d1017` dark / `#f1efea` light), camera-first `1.62fr 0.78fr` `.workout-grid`, unified `blueprint` (`520×186`) / live `pip` (`68×50`) / `compact` form demonstrations, live viewport overlays (phase badge, toggleable PiP form inset, floating cue pill, bottom-left circular rep ring driven by `romProgress`, corner countdown pill), dark-halo crisp white skeleton with semantic active-limb colours and rounded vertical ROM capsule, editorial bronze-numbered `.coach-sheet` when idle, and hairline `.command-dock` when live.
     - **Results & Athlete Profile (`src/ui/SessionResultsView.tsx`, `src/ui/RepTimelineSvg.tsx`, `src/ui/RepEvidencePreview.tsx`, `src/ui/AthleteProfileView.tsx`):** Added 240° open horseshoe `SessionExecutionArc` (strictly measured valid/rejected/unscored proportions + measured `tempoConsistencyPct` — zero fabricated form scores), open 2×3 `.hairline-metrics-grid`, Firefly-style interactive `.rep-tick-strip` scrubber under the curve, borderless `.reason-ledger`, Warm-Ivory/Midnight-Slate `.scorecard-warm` contrast card, `.ap-dossier-banner` with **Cumulative Volume Ring** (caption placed cleanly below ring for Tamil wrap safety), rounded vertical Coral/Muted PB progression bars, and `scroll-margin-top: 76px` sticky-header clearance.
     - **Strict Preservation:** Zero edits to `src/exercises/**`, `src/cv/**`, `src/workout/**`, `src/analytics/**`, `src/integrity/**`, `src/profile/**`, `src/pwa/**`, `src/storage/sessionStore.ts`, `src/coaching/**`, `scripts/**`, `public/**`, `index.html`, `package.json`, or any of the 12 test suites. Vertical Jump remains retired; Push-ups were not added.
-- **Current blocker:** None. **Squat** + **Sit-up** + **Athlete Profile** Visual Redesign Reset is ready for physical laptop webcam & Samsung Galaxy M15 QA.
-- **Next highest-value task:**
-  1. Perform physical visual/webcam QA on Windows laptop Chrome (`1280×720` / `1366×768`) and Samsung Galaxy M15 (`360–412 px`), testing live camera, uploaded video, EN/TA, and Dark/Light themes.
-  2. Optionally run `$env:SARVAM_API_KEY="..."; npm run generate:audio` locally (never paste the key into Antigravity) to generate all 27 Squat + Sit-up TA/EN clips.
-  3. Proceed to final exercise phase (**Push-up**) and competition demo rehearsal.
+  - Milestone 19 (Phase 0 Master Product/UX/UI Audit @ `43a1f68` + Approved `D1–D6` + UI Rebuild Phase 1):
+    - **Phase 0 Audit & Decisions (`43a1f68`):** Delivered `docs/{UI_AUDIT,OLIR_INFORMATION_ARCHITECTURE,OLIR_DESIGN_DIRECTION,UI_REBUILD_ROADMAP,PROTECTED_SYSTEMS}.md` backed by 20 headless Chrome CDP baseline probes across all 8 target viewports (`360×800`–`1440×900`). Product owner approved `D1` (5 destinations + fixed mobile bottom nav + immersive Live Studio), `D2` (`Athlete Profile / வீரர் சுயவிவரம்`), `D3` (Crimson-Rose `#E5485B` / `#C2273B` rejected + valid-only Volume Ring), `D4` (Phase 7 explicit versioned JSON backup/import w/ preview & confirm), `D5` (Oxlint ignores + dead starter cleanup), and `D6` (demo optimized around `Tones + Captions + OS English TTS`; Sarvam-ready).
+    - **Repository Hygiene (`D5`):** Added `ignorePatterns` for `.agent/**`, `.agents/**`, `.gemini/**`, `.impeccable/**`, and `dist/**` in `.oxlintrc.json` (clearing all 200 vendored warnings); deleted verified-unreferenced `src/App.css` and `src/assets/{hero.png,react.svg,vite.svg}`.
+    - **Zero-404 Audio Manifest (`D6`, `T-01`):** Added `public/audio/manifest.json` (`generated: false`), updated `scripts/generate-sarvam-audio.mjs` to emit `manifest.json` alongside generated clips, and updated `src/coaching/audioEngine.ts` with single-flight manifest lookup (eliminating all 6 prior `/audio/*.mp3` HTTP 404 HEAD requests while preserving `tests/phase9UiAndVoice.test.ts` fallback behavior).
+    - **Design System, D3 Valid-Only Volume Ring & Touch Floor (`P-02`, `P-03`, `R-04`, `W-09`):** Updated `src/index.css` (and `#E5485B` canvas/SVG markers in `PoseStageCanvas.tsx`, `RepEvidencePreview.tsx`, `SetupGuideSvg.tsx`) with approved Crimson-Rose rejected tokens (`#e5485b` dark / `#c2273b` light), valid series tokens (`--series-squat-valid`, `--series-situp-valid`), `--bg-topbar` `0.94/0.95`, `--ink-muted` `#8b93a0` (dark), Charcoal swatch border, toned-down Light-mode `.scorecard-warm .btn-secondary`, and `>= 48 px` `@media (pointer: coarse)` across all buttons/inputs/controls. Removed rejected reps from `AthleteProfileView.tsx` Volume Ring SVG (`Squat + Sit-up` valid-only) and rendered Rejected below a hairline divider with `IconRejectDiamond`.
+    - **Bilingual & Empty-State Fixes (`W-06`, `R-01`, `R-02`):** Added 100%-parity `demoSvg` EN/TA keys in `src/i18n/{types,en,ta}.ts`, localized every text label/aria inside `SetupGuideSvg.tsx` (`Anek Tamil Variable` stack), localized `SessionResultsView.tsx` dates/times via explicit `lang` (`ta-IN`/`en-IN`), generalized `noSessionYet` to Squat/Sit-up, removed raw `(IndexedDB)` jargon from `historyTitle`, and hid `Delete All Local Data` on empty history.
+    - **Tests:** Added `tests/phase1DesignSystemAndHygiene.test.ts` (`3` tests); all 12 prior suites remain untouched (`13/13`, `135/135` passed).
+- **Current blocker:** None. **Next highest-value task:** UI Rebuild **Phase 2** (zero-dependency hash router `src/ui/router.ts`, slim single-row desktop header, fixed 5-tab mobile bottom nav, reusable focus-trapped `<ConfirmDialog>`), followed immediately by **Phase 4** (dedicated Camera Setup + Immersive Live Assessment Studio) per approved `D1`.
 - **Deferred / Retired features (preserved in `docs/REQUIREMENTS_TRACEABILITY.md`):** Vertical Jump (`REQ-015` — retired in Phase 6A after repeated real-video failures), Short Run (`REQ-017`), Push-up (planned final third tracker), Rule-based sports recommendations UI (`REQ-029`), Cloud Neon DB/sync, Leaderboards, Trainer review workflow, Sarvam audio generation.
 - **Known limitations:**
   - **Vertical Jump retired (Phase 6A):** Removed from active release after repeated failures on three real uploaded videos despite Phase 5.1 fixes. Historical commits remain in Git (`380d2f9`, `d9e316e`).
@@ -105,9 +108,9 @@
 
 ## 2. Automated Verification Log (Latest Run)
 
-- `npm run lint` (`oxlint`): **0 warnings and 0 errors** (66 files, 116 rules).
+- `npm run lint` (`oxlint`): **0 warnings and 0 errors** (67 files, 116 rules, `709ms`).
 - `npx tsc -b --noEmit` (via `npm run build`): **exit 0**.
-- `npm test` (`vitest run`): **12 test files, 132/132 passed** (Squat suites `57/57`, Sit-up suite `18/18`, Athlete Profile & Analytics `13/13`, Phase 9 UI & Voice `4/4`, Contract/Lifecycle/PWA/Readiness/i18n `40/40`):
+- `npm test` (`vitest run`): **13 test files, 135/135 passed** (`4.46s`):
   - `tests/uploadedVideoAnalysis.test.ts` (`19` tests — untouched)
   - `tests/situpEngine.test.ts` (`18` tests — untouched)
   - `tests/phaseBJudgingAndEvidence.test.ts` (`15` tests — untouched)
@@ -119,14 +122,15 @@
   - `tests/readinessAndCoaching.test.ts` (`6` tests — untouched)
   - `tests/exerciseContract.test.ts` (`6` tests — untouched)
   - `tests/analyticsAndI18n.test.ts` (`4` tests — untouched, 100% EN/TA parity verified)
-  - `tests/phase9UiAndVoice.test.ts` (`4` tests — new)
-- `npm run build` (`tsc -b && vite build`): **exit 0** (`vite v8.4.4`, 67 modules transformed, `646ms`, `PWA v2.0.0`, `mode generateSW`, `precache 18 entries (1059.77 KiB)`, `dist/manifest.webmanifest`, `dist/sw.js`, `dist/workbox-835c8c05.js`).
-  - `dist/assets/index-6IVZA2mR.js`: **`728.19 kB` raw | `204.23 kB` gzip**.
-  - `dist/assets/situpExerciseModule-BqG2Y_qg.js`: **`57.71 kB` raw | `13.44 kB` gzip**.
-  - `dist/assets/index-DE8FNBac.css`: **`59.41 kB` raw | `14.01 kB` gzip**.
+  - `tests/phase9UiAndVoice.test.ts` (`4` tests — untouched)
+  - `tests/phase1DesignSystemAndHygiene.test.ts` (`3` tests — new)
+- `npm run build` (`tsc -b && vite build`): **exit 0** (`vite v8.4.4`, 67 modules transformed, `741ms`, `PWA v2.0.0`, `mode generateSW`, `precache 18 entries (1064.10 KiB)`, `dist/manifest.webmanifest`, `dist/sw.js`, `dist/workbox-835c8c05.js`).
+  - `dist/assets/index-BKLIq3er.js`: **`732.04 kB` raw | `205.46 kB` gzip**.
+  - `dist/assets/situpExerciseModule-DxA0p4tQ.js`: **`57.71 kB` raw | `13.44 kB` gzip**.
+  - `dist/assets/index-B7Vpn-sd.css`: **`59.99 kB` raw | `14.22 kB` gzip**.
   - **Zero** `verticalJumpExerciseModule-*.js` chunk emitted.
-- Headless Chrome Retina (`deviceScaleFactor: 2`) rendered verification across `1280×720`, `1366×768`, `412×915`, `390×844`, and `360×800` (Dark/Light × EN/TA × Squat/Sit-up/Results/Profile + fake-webcam Live Camera HUD, 16 checks): **`0` horizontal overflow failures**. Resolved 4 visual micro-defects during screenshot iteration (Tamil Volume Ring caption wrap moved below ring, Squat blueprint `"shallow (rejected)"` hand clearance, Sit-up `preworkout-studio` above-the-fold framing at `1280×720`, and sticky-header `scroll-margin-top: 76px`).
-- **Physical-device note:** Headless desktop/mobile viewport verification is complete, but physical laptop webcam & Samsung Galaxy M15 touch/camera QA of the Visual Redesign Reset has **NOT** yet been performed.
+- Headless Chrome verification (`verify-phase1.mjs` against `dist/`, 10 checks incl. Tamil Squat/Sit-up `1366×768` & `360×800`, Empty/Populated Results & Profile, Light-mode Results `1440×900`, and fake-webcam live boot): **`overflows: []`, `consoleEvents: []`, `networkFailures: []`, `httpErrors: []`** (all 6 prior `/audio/*.mp3` 404s eliminated). Visually inspected 9 screenshots confirming crisp Tamil SVG callouts with zero arm collision, Tamil-locale timestamp (`டிச. 20, 10:30 AM`), valid-only Volume Ring + separated Crimson-Rose diamond Rejected row, toned-down Light-mode `Export Session JSON`, and visible Charcoal swatch border.
+- **Physical-device note:** Headless desktop/mobile viewport verification is complete, but physical laptop webcam & Samsung Galaxy M15 touch/camera QA has **NOT** yet been performed for Phase 1.
 - `squat-stable-e9c1b18` tag verified unchanged at `e9c1b18e74ee7815c6bfc308e67556b062886178`.
 
 #### Phase 5 Build & Asset Delta (vs Phase 4 at `d1466c0`)
