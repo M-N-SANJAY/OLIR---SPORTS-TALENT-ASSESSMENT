@@ -1,7 +1,7 @@
 # ஒளிர் (OLIR) — Conversation & Phase Handoff Record
 
-**Last Updated:** 2026-12-20 (Sarvam AI Tamil Voice — 41 Generated MP3s + Safe User-Confirmed PWA Updates)  
-**Current Phase:** `Tamil Voice & Safe PWA Update Release Ready for GitHub Push (15 Test Suites, 145/145 Tests)`  
+**Last Updated:** 2026-12-21 (Physical Galaxy M15 Verification, Read-Only Security Audit & Security-Hardened GitHub Sync)  
+**Current Phase:** `Final Security-Hardened Release Synced to GitHub (15 Test Suites, 145/145 Tests)`  
 **Canonical Workspace:** `C:\dev\olir`  
 **Workflow Mode:** One active developer, strictly sequential, zero parallel agents/subagents/swarms/worktrees.  
 **Official Brand & Typography:** **ஒளிர்** (Tamil) / **OLIR** (English/Latin) · **Anek Tamil Variable** (`@fontsource-variable/anek-tamil@5.3.1`) & **Anek Latin Variable** (`@fontsource-variable/anek-latin@5.3.1`), bundled locally via Vite for offline rendering.  
@@ -111,6 +111,15 @@
     - **Revisioned Manifest Precaching (`src/pwa/pwaConfig.ts`, `vite.config.ts`):** Added `audio/manifest.json` to `PRECACHE_GLOB_PATTERNS` and excluded `/audio/manifest.json` from the 90-day `olir-audio-v1` `CacheFirst` runtime route so existing mobile installations immediately receive updated manifest revisions while keeping MP3s cached offline.
     - **HTTP `Cache-Control` Policy (`src/pwa/pwaConfig.ts`, `vite.config.ts`):** Added `resolveHttpCacheControlHeader()` and `olirHttpCacheHeadersPlugin()` serving `Cache-Control: no-cache` on `/`, `/index.html`, `/sw.js`, `/sw-lifecycle.js`, `/manifest.webmanifest`, and `/audio/manifest.json`, and `public, max-age=31536000, immutable` on hashed `/assets/*`. No unverified hosting-provider config files were invented (`vercel.json` / `netlify.toml` absent).
     - **User-Confirmed Activation & Zero Mid-Workout Reloads (`vite.config.ts`, `public/sw-lifecycle.js`, `src/pwa/registerPwa.ts`):** Switched `VitePWA` to `registerType: 'prompt'` + `skipWaiting: false`, replaced automatic `client.navigate()` with explicit `{ type: 'SKIP_WAITING' }` handling plus targeted eviction of stale `/audio/manifest.json` entries inside `olir-audio-*`, added throttled foreground update checks (`visibilitychange` → `visible`, `online`, 15-min periodic interval, 60s cooldown), single-fire user-gated reload (`controllerchange` + `onNeedReload`), and `"New OLIR version available"` / `"Update OLIR"` prompt (`src/i18n/{en,ta}.ts`, `src/App.tsx`, `src/ui/SettingsView.tsx`, `src/index.css`) suppressed during active sessions while preserving IndexedDB `olir-db`.
+  - Milestone 23 (Physical Samsung Galaxy M15 USB `adb reverse` Verification @ `01ac5fc`):
+    - Verified physical **Samsung Galaxy M15 (`SM-M156B`, serial `<DEVICE_SERIAL>`, `1080×2340`)** over USB debugging using `C:\platform-tools\platform-tools\adb.exe` (`37.0.3-16887417`) and `adb -s <DEVICE_SERIAL> reverse tcp:4173 tcp:4173` (`UsbFfs tcp:4173 tcp:4173`) against production `vite preview --host 127.0.0.1 --port 4173 --strictPort` (`index-CqFVN5Gl.js`, `situpExerciseModule-BY9BsS1P.js`, `index-C1ExsgEB.css`, `19` precached entries). Binding to `127.0.0.1` is required on Windows because `dns.lookup('localhost')` resolves `::1` before `127.0.0.1` while `adb reverse` connects to IPv4 `127.0.0.1:4173`.
+    - Verified HTTP telemetry (`158` total requests: `131` `200`, `27` `304`, `0` `4xx`/`5xx`; all `41` `/audio/ta/*.mp3` clips, all `3` MediaPipe runtime assets, and `manifest.webmanifest`/`sw.js`/`workbox-835c8c05.js`/`sw-lifecycle.js` returned `200 OK`) across both default browser **Brave (Chromium 141)** and **Chrome 156** (`com.android.chrome`).
+    - Verified on **Chrome 156**: preserved existing IndexedDB `olir-db` history (`2` completed squat sessions, `9` valid, `4` rejected, `PB: 5`, saved live-camera results arcade view `4 / 8`, `94.3%` tempo consistency) across upgrade from cached Phase 9 SW (`c9182ca`, which required closing old OLIR tabs and restarting Chrome process once because `c9182ca` did not check `registration.waiting` on boot); Home UI, Exercise Discovery (Squat & Sit-up active, Planned badges, Vertical Jump absent), Tamil/English switching (Anek Tamil), Tamil voice playback (`AAudio` `22050 Hz` mono `state:started`, `PLAYING(3)`, `0` network hits from `olir-audio-v1` cache), `getUserMedia` camera permission + live hardware front camera stream (`Camera ID: 1`, `com.android.chrome`) for both Squat & Sit-up, `<ConfirmDialog>` exit guard, Athlete Profile, Settings (`குரல் வழிகாட்டுதல் தயார்`), `0` OLIR console/JS errors, and offline Service Worker reload after removing `adb reverse tcp:4173` (`delta=0` HTTP requests, full offline Tamil Home render with `சிறந்த பதிவு: 5`). Restored `adb reverse tcp:4173 tcp:4173` afterwards.
+    - Note: phone `STREAM_MUSIC` media volume was muted (`mutedState:streamVolume`) during inspection; raise media volume on the phone to hear Tamil cues aloud. Formal live FPS/latency/accuracy telemetry remains unmeasured.
+  - Milestone 24 (Read-Only Security Audit & Pre-Push Hygiene @ `2026-12-21`):
+    - Completed read-only API-key and secrets audit across workspace files, `dist/`, generated MP3 assets, tracked files, reflog, and full Git commit history: overall risk **`LOW`**, **`0` confirmed credential leaks**, **`0` keys requiring revocation**, and `0` `VITE_*` secrets.
+    - Hardened `.gitignore` with `*.env`, `.envrc` (keeping `!.env.example`), `.agent/`, `.agents/`, `.gemini/`, and `.impeccable/`, replaced personal device serial references in this doc with `<DEVICE_SERIAL>`, and updated Sarvam CLI guidance to recommend gitignored `.env.local` rather than inline PowerShell assignments.
+    - **CSP decision (left unapplied):** Adding a strict `<meta http-equiv="Content-Security-Policy">` directly in shared `index.html` breaks Vite dev-server inline preamble/HMR WebSockets, risks blocking `blob:` URL fetches used by `public/mediapipe/wasm/vision_wasm_internal.js`, `UploadedVideoStage.tsx`, and `scorecardPoster.ts` unless explicitly permitted, and changes the precached `index.html` hash without live device re-verification. Recommended future production-host HTTP header: `Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' blob:; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'` to block upstream `@mediapipe/tasks-vision@1.5.0` anonymous telemetry (`odml.pa.googleapis.com/v1/log`, zero OLIR keys/data, `withCredentials: false`).
 - **Current blocker:** No external hosting provider is linked to `M-N-SANJAY/OLIR---SPORTS-TALENT-ASSESSMENT` (verified via GitHub API: `homepage=""`, `has_pages=false`, `deployments=[]`, `check_runs=[]`). Pushing to `origin/main` updates GitHub; external production hosting must be deployed or connected by the repository owner.
 - **Deferred / Retired features (preserved in `docs/REQUIREMENTS_TRACEABILITY.md`):** Vertical Jump (`REQ-015` — retired in Phase 6A after repeated real-video failures), Short Run (`REQ-017`), Push-up (planned final third tracker), Rule-based sports recommendations UI (`REQ-029`), Cloud Neon DB/sync, Leaderboards, Trainer review workflow, Sarvam audio generation.
 - **Known limitations:**
@@ -118,7 +127,8 @@
   - Sit-up formal 16-clip FAR/FRR benchmark and live FPS/latency telemetry remain unmeasured beyond user spot verification on laptop & Samsung M15.
   - Single real frontal 15-FPS clip (`frontalSixSquats15fps.json`) and portrait VFR clip (`portraitBorderlineSevenSquatsVfr.json`) are validated for **squats**, not yet benchmarked across diverse athletes, clothing, lighting, or diagonal/side real videos — do not claim general real-world accuracy from synthetic tests plus two clips.
   - **No general accuracy, FPS, or latency figures are claimed yet** — measure directly from the live browser telemetry drawer on target hardware.
-  - Windows 10 laptop lacks native `ta-IN` OS TTS voice; Tamil spoken voice requires running `npm run generate:audio` locally with `SARVAM_API_KEY` (otherwise app cleanly uses Web Audio earcons + bilingual captions without garbled English-voice Tamil).
+  - Windows 10 laptop lacks native `ta-IN` OS TTS voice; Tamil spoken voice requires running `npm run generate:audio` locally with `SARVAM_API_KEY` stored in gitignored `.env.local` (loaded via `process.loadEnvFile` in `scripts/generate-sarvam-audio.mjs`, avoiding inline shell assignments in PSReadLine history). Otherwise the app cleanly uses Web Audio earcons + bilingual captions without garbled English-voice Tamil.
+  - Production HTTP `Content-Security-Policy` header (`connect-src 'self' blob:`, `script-src 'self' 'wasm-unsafe-eval'`) is deferred to external hosting configuration rather than baked into shared `index.html`; until deployed with that header, upstream `@mediapipe/tasks-vision@1.5.0` may emit anonymous protobuf telemetry pings (`odml.pa.googleapis.com/v1/log`, zero OLIR keys/athlete data, `withCredentials: false`) when online (aborts silently offline).
 
 ---
 
@@ -245,11 +255,27 @@ Measured directly from `dist/` after `npm run build` (`vite v8.4.4`) using Node 
 # Re-copy MediaPipe WASM & download lite model (if public/mediapipe/ is absent)
 npm run setup:mediapipe
 
-# Pre-generate Sarvam Bulbul v3 (ritu) 41 Tamil coaching MP3s locally (never commit key)
-$env:SARVAM_API_KEY="YOUR_LOCAL_KEY"; npm run generate:audio
+# Pre-generate Sarvam Bulbul v3 (ritu) 41 Tamil coaching MP3s locally
+# Add SARVAM_API_KEY=... inside gitignored .env.local (never inline in PowerShell history or VITE_*), then run:
+npm run generate:audio
 
 # Run automated tests, lint, and production demo server (recommended for i3-10110U)
 npm test; npm run lint; npm run build; npm run preview
+
+# Galaxy M15 USB adb reverse production preview & safe PWA update workflow
+# (Platform Tools lives at C:\platform-tools\platform-tools\adb.exe; never use Play Games emulator adb.exe)
+# 1. Build latest code
+npm run build
+# 2. Restart production preview bound strictly to IPv4 loopback (required on Windows for adb reverse)
+npx vite preview --host 127.0.0.1 --port 4173 --strictPort
+# 3. In a second terminal, verify ADB & re-establish USB reverse (never use adb forward)
+$adb = "C:\platform-tools\platform-tools\adb.exe"
+& $adb devices -l
+& $adb -s <DEVICE_SERIAL> reverse tcp:4173 tcp:4173
+& $adb -s <DEVICE_SERIAL> reverse --list
+# 4. Launch explicitly in Chrome (Brave is default browser on this phone) or refresh existing tab
+& $adb -s <DEVICE_SERIAL> shell am start -n com.android.chrome/com.google.android.apps.chrome.Main -a android.intent.action.VIEW -d http://localhost:4173/
+# 5. Refresh Chrome and accept the "Update OLIR" prompt if shown (never clear IndexedDB / site storage)
 ```
 
 ---

@@ -26,6 +26,8 @@ dist-ssr
 # Environment secrets (never commit keys)
 .env
 .env.*
+*.env
+.envrc
 !.env.example
 
 # Self-hosted MediaPipe binaries (populated via npm run setup:mediapipe)
@@ -34,3 +36,9 @@ public/mediapipe/
 # Local consented evaluation videos & benchmark dumps
 local_eval/
 coverage/
+
+# Local agent & assistant workspace directories (never commit)
+.agent/
+.agents/
+.gemini/
+.impeccable/
