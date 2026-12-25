@@ -89,9 +89,9 @@ function SessionExecutionArc({
   dict: TranslationDictionary
 }) {
   const total = isFailedUpload ? 0 : validCount + rejectedCount + unscoredCount
-  const radius = 84
-  const cx = 113
-  const cy = 110
+  const radius = 48
+  const cx = 70
+  const cy = 68
   const circumference = 2 * Math.PI * radius
   const arcLen = circumference * (240 / 360)
 
@@ -101,27 +101,19 @@ function SessionExecutionArc({
 
   return (
     <div className="execution-arc-wrap">
-      <div className="execution-arc-glow" aria-hidden="true" />
       <svg
         className="execution-arc-svg"
-        viewBox="0 0 226 162"
+        viewBox="0 0 140 105"
         role="img"
         aria-label={dict.formDistributionAria}
       >
-        <defs>
-          <linearGradient id="olirArcCoralGrad" x1="0%" y1="100%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="#F07859" />
-            <stop offset="100%" stopColor="#E9A36F" />
-          </linearGradient>
-        </defs>
-
         <circle
           cx={cx}
           cy={cy}
           r={radius}
           fill="none"
           stroke="var(--chart-track)"
-          strokeWidth="12"
+          strokeWidth="8"
           strokeLinecap="round"
           strokeDasharray={`${arcLen} ${circumference}`}
           transform={`rotate(150 ${cx} ${cy})`}
@@ -133,8 +125,8 @@ function SessionExecutionArc({
             cy={cy}
             r={radius}
             fill="none"
-            stroke="url(#olirArcCoralGrad)"
-            strokeWidth="12"
+            stroke="var(--status-valid-chart)"
+            strokeWidth="8"
             strokeLinecap="round"
             strokeDasharray={`${validLen} ${circumference}`}
             strokeDashoffset={0}
@@ -149,7 +141,7 @@ function SessionExecutionArc({
             r={radius}
             fill="none"
             stroke="var(--status-reject-chart)"
-            strokeWidth="12"
+            strokeWidth="8"
             strokeLinecap={validLen > 0 ? 'butt' : 'round'}
             strokeDasharray={`${Math.max(2, rejectedLen)} ${circumference}`}
             strokeDashoffset={-validLen}
@@ -164,7 +156,7 @@ function SessionExecutionArc({
             r={radius}
             fill="none"
             stroke="var(--status-info-chart)"
-            strokeWidth="12"
+            strokeWidth="8"
             strokeLinecap="butt"
             strokeDasharray={`${Math.max(2, unscoredLen)} ${circumference}`}
             strokeDashoffset={-(validLen + rejectedLen)}
@@ -174,34 +166,34 @@ function SessionExecutionArc({
 
         <text
           x={cx}
-          y={cy - 4}
+          y={cy - 2}
           textAnchor="middle"
           fill="var(--ink-strong)"
-          fontSize="44"
-          fontWeight="800"
-          className="tabular"
+          fontSize="30"
+          fontWeight="600"
+          className="tabular mono-svg-text"
         >
           {isFailedUpload ? '—' : validCount}
         </text>
         <text
           x={cx}
-          y={cy + 18}
+          y={cy + 14}
           textAnchor="middle"
           fill="var(--ink-secondary)"
-          fontSize="12"
-          fontWeight="600"
+          fontSize="9.5"
+          fontWeight="500"
         >
           {dict.validRepsLabel}
         </text>
         {total > 0 && (
           <text
             x={cx}
-            y={cy + 36}
+            y={cy + 27}
             textAnchor="middle"
-            fill="var(--accent-bronze)"
-            fontSize="11"
-            fontWeight="600"
-            className="tabular"
+            fill="var(--ink-muted)"
+            fontSize="9"
+            fontWeight="400"
+            className="tabular mono-svg-text"
           >
             {validCount} / {total}
           </text>
@@ -416,15 +408,17 @@ export function SessionResultsView({
               </div>
               <div className="hairline-metric">
                 <span>{dict.rejectedLabel}</span>
-                <strong className="rejected tabular">{isFailedUpload ? '—' : rejectedCount}</strong>
+                <strong className={`rejected tabular ${rejectedCount > 0 ? 'has-errors' : ''}`}>
+                  {isFailedUpload ? '—' : rejectedCount}
+                </strong>
               </div>
               <div className="hairline-metric">
                 <span>{dict.elapsedLabel}</span>
-                <strong className="tabular">{formatClock(session.workoutDurationMs)}</strong>
+                <strong className="teal tabular">{formatClock(session.workoutDurationMs)}</strong>
               </div>
               <div className="hairline-metric">
                 <span>{dict.avgValidDurLabel}</span>
-                <strong className="tabular">
+                <strong className="teal tabular">
                   {formatSeconds(session.metrics.avgValidDurationMs)}
                 </strong>
               </div>
@@ -432,14 +426,14 @@ export function SessionResultsView({
                 <span>
                   {dict.fastestValidLabel} / {dict.slowestValidLabel}
                 </span>
-                <strong className="tabular" style={{ fontSize: 20 }}>
+                <strong className="blue tabular" style={{ fontSize: 20 }}>
                   {formatSeconds(session.metrics.fastestValidMs)} ·{' '}
                   {formatSeconds(session.metrics.slowestValidMs)}
                 </strong>
               </div>
               <div className="hairline-metric">
                 <span>{dict.consistencyLabel}</span>
-                <strong className="coral tabular">
+                <strong className="amber tabular">
                   {session.metrics.tempoConsistencyPct === null
                     ? '—'
                     : `${session.metrics.tempoConsistencyPct}%`}
@@ -527,7 +521,7 @@ export function SessionResultsView({
               <div className="telemetry-grid">
                 <div className="telemetry-cell">
                   <span>{dict.elapsedLabel}</span>
-                  <strong className="tabular">{formatClock(session.workoutDurationMs)}</strong>
+                  <strong className="tabular v2-teal">{formatClock(session.workoutDurationMs)}</strong>
                 </div>
                 <div className="telemetry-cell">
                   <span>{dict.unscoredLabel}</span>
@@ -537,7 +531,7 @@ export function SessionResultsView({
                 </div>
                 <div className="telemetry-cell">
                   <span>{dict.fpsLabel}</span>
-                  <strong className="tabular">
+                  <strong className="tabular v2-teal">
                     {session.telemetry.measuredFps > 0
                       ? session.telemetry.measuredFps.toFixed(1)
                       : '—'}
@@ -545,7 +539,7 @@ export function SessionResultsView({
                 </div>
                 <div className="telemetry-cell">
                   <span>{dict.meanInfLabel}</span>
-                  <strong className="tabular">
+                  <strong className="tabular v2-blue">
                     {session.telemetry.meanInferenceMs > 0
                       ? `${session.telemetry.meanInferenceMs.toFixed(1)} ms`
                       : '—'}
@@ -555,7 +549,9 @@ export function SessionResultsView({
                   <>
                     <div className="telemetry-cell">
                       <span>{dict.analysisStatusLabel}</span>
-                      <strong>{dict.videoAnalysisStatuses[videoAnalysis.analysisStatus]}</strong>
+                      <strong className={isFailedUpload ? 'v2-coral' : 'v2-green'}>
+                        {dict.videoAnalysisStatuses[videoAnalysis.analysisStatus]}
+                      </strong>
                     </div>
                     <div className="telemetry-cell">
                       <span>{dict.calibrationMethodLabel}</span>
@@ -569,7 +565,7 @@ export function SessionResultsView({
                     </div>
                     <div className="telemetry-cell">
                       <span>{dict.framesProcessedLabel}</span>
-                      <strong className="tabular">{videoAnalysis.processedFrames}</strong>
+                      <strong className="tabular v2-teal">{videoAnalysis.processedFrames}</strong>
                     </div>
                   </>
                 )}
@@ -587,7 +583,7 @@ export function SessionResultsView({
               <div className="scorecard-actions">
                 <button
                   type="button"
-                  className="btn-secondary scorecard-png-btn"
+                  className="btn-primary scorecard-png-btn"
                   disabled={exportingPng || isFailedUpload}
                   onClick={() => void handleDownloadScorecard()}
                 >

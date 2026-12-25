@@ -89,87 +89,85 @@ export async function exportScorecardPng({
       ? "'Anek Tamil Variable', 'Anek Latin Variable', 'Nirmala UI', sans-serif"
       : "'Anek Latin Variable', 'Anek Tamil Variable', system-ui, sans-serif"
 
-  // Midnight Ink editorial background
-  ctx.fillStyle = '#0D1017'
+  // Stitch OLIR Color System V2 Light-primary Editorial canvas palette
+  ctx.fillStyle = '#F4F6F0'
   ctx.fillRect(0, 0, width, height)
 
-  // Subtle top accent hairline
-  const grad = ctx.createLinearGradient(0, 0, width, 0)
-  grad.addColorStop(0, '#F07859')
-  grad.addColorStop(0.55, '#E9A36F')
-  grad.addColorStop(1, '#38C988')
-  ctx.fillStyle = grad
+  // Brand Olive Green top accent rule
+  ctx.fillStyle = '#4F7947'
   ctx.fillRect(0, 0, width, 6)
 
-  // Outer warm-ivory editorial frame card
-  ctx.fillStyle = '#151923'
-  roundRect(ctx, 44, 40, width - 88, height - 80, 20)
+  // Outer flat card with 1px organic hairline
+  ctx.fillStyle = '#FFFFFF'
+  roundRect(ctx, 44, 40, width - 88, height - 80, 6)
   ctx.fill()
-  ctx.strokeStyle = '#29303D'
+  ctx.strokeStyle = '#E1E6DD'
   ctx.lineWidth = 2
   ctx.stroke()
 
-  // Brand Mark (vector geometric mark matching Icons.tsx)
-  ctx.fillStyle = '#1C2230'
-  roundRect(ctx, 88, 82, 56, 56, 14)
+  // Approved Stitch OLIR Brand Mark (V2 Olive Green tile + white/soft-green aperture)
+  ctx.fillStyle = '#4F7947'
+  roundRect(ctx, 88, 82, 56, 56, 6)
   ctx.fill()
-  ctx.strokeStyle = '#39434D'
+  ctx.strokeStyle = '#3F6739'
   ctx.lineWidth = 2
   ctx.stroke()
 
-  ctx.strokeStyle = '#F1EFEA'
-  ctx.lineWidth = 3.5
+  ctx.save()
+  ctx.translate(98, 92)
+  ctx.scale(36 / 24, 36 / 24)
   ctx.lineCap = 'round'
+
+  ctx.strokeStyle = '#FFFFFF'
+  ctx.lineWidth = 1.9
   ctx.beginPath()
-  ctx.moveTo(103, 122)
-  ctx.quadraticCurveTo(108, 102, 116, 96)
-  ctx.quadraticCurveTo(124, 102, 129, 122)
+  ctx.arc(12, 12, 8.25, 0, Math.PI * 1.5, false)
   ctx.stroke()
 
-  ctx.strokeStyle = '#F07859'
-  ctx.lineWidth = 3
+  ctx.strokeStyle = '#E3EEDF'
+  ctx.lineWidth = 1.6
   ctx.beginPath()
-  ctx.moveTo(109, 122)
-  ctx.quadraticCurveTo(112, 111, 116, 106)
-  ctx.quadraticCurveTo(120, 111, 123, 122)
+  ctx.arc(12, 12, 4.6, -Math.PI / 2, Math.PI, false)
   ctx.stroke()
 
-  ctx.fillStyle = '#FFCC00'
+  ctx.strokeStyle = '#FFFFFF'
+  ctx.lineWidth = 1.7
   ctx.beginPath()
-  ctx.arc(116, 93, 2.8, 0, Math.PI * 2)
+  ctx.moveTo(14.75, 9.25)
+  ctx.lineTo(18.75, 5.25)
+  ctx.stroke()
+
+  ctx.fillStyle = '#FFFFFF'
+  ctx.beginPath()
+  ctx.arc(12, 12, 1.8, 0, Math.PI * 2)
   ctx.fill()
+  ctx.restore()
 
   // Brand Header Text
-  ctx.fillStyle = '#FAF9F6'
-  ctx.font = `800 32px ${fontStack}`
+  ctx.fillStyle = '#1C261E'
+  ctx.font = `700 32px ${fontStack}`
   ctx.fillText(dict.brandName, 162, 108)
-  ctx.fillStyle = '#B8A58B'
+  ctx.fillStyle = '#2D7772'
   ctx.font = `600 17px ${fontStack}`
   ctx.fillText(dict.scorecardTitle, 162, 134)
 
-  // Right-side Verification Badge
+  // Right-side Verification Badge (architectural 4px radius)
   const verifText = dict.verificationLabels[session.verificationStatus]
-  ctx.font = `700 16px ${fontStack}`
+  ctx.font = `600 16px ${fontStack}`
   const verifW = Math.min(390, ctx.measureText(verifText).width + 36)
   const verifX = width - 88 - verifW
-  ctx.fillStyle =
-    session.verificationStatus === 'LIVE_VERIFIED'
-      ? 'rgba(53, 183, 121, 0.16)'
-      : 'rgba(233, 163, 111, 0.16)'
-  roundRect(ctx, verifX, 90, verifW, 42, 21)
+  const isLiveVerified = session.verificationStatus === 'LIVE_VERIFIED'
+  ctx.fillStyle = isLiveVerified ? '#E3EEDF' : '#FFFFFF'
+  roundRect(ctx, verifX, 90, verifW, 42, 4)
   ctx.fill()
-  ctx.strokeStyle =
-    session.verificationStatus === 'LIVE_VERIFIED'
-      ? 'rgba(53, 183, 121, 0.5)'
-      : 'rgba(233, 163, 111, 0.5)'
+  ctx.strokeStyle = isLiveVerified ? '#4F7947' : '#98631F'
   ctx.lineWidth = 1.5
   ctx.stroke()
-  ctx.fillStyle =
-    session.verificationStatus === 'LIVE_VERIFIED' ? '#66CFA0' : '#F0B588'
+  ctx.fillStyle = isLiveVerified ? '#3F6739' : '#98631F'
   ctx.fillText(verifText, verifX + 18, 117)
 
-  // Horizontal divider
-  ctx.strokeStyle = 'rgba(241, 239, 234, 0.1)'
+  // Horizontal hairline divider
+  ctx.strokeStyle = '#E1E6DD'
   ctx.lineWidth = 1
   ctx.beginPath()
   ctx.moveTo(88, 162)
@@ -178,8 +176,8 @@ export async function exportScorecardPng({
 
   // Athlete & session identity line
   const displayName = athleteName.trim() || dict.brandName
-  ctx.fillStyle = '#FAF9F6'
-  ctx.font = `800 38px ${fontStack}`
+  ctx.fillStyle = '#1C261E'
+  ctx.font = `700 38px ${fontStack}`
   ctx.fillText(displayName, 88, 222)
 
   const dateStr = new Date(session.endedAtIso).toLocaleString(
@@ -192,40 +190,40 @@ export async function exportScorecardPng({
       minute: '2-digit',
     },
   )
-  ctx.fillStyle = '#B4BAC4'
-  ctx.font = `600 20px ${fontStack}`
+  ctx.fillStyle = '#59665C'
+  ctx.font = `500 20px ${fontStack}`
   ctx.fillText(
     `${getExerciseLabel(session.exerciseId, dict)} · ${getModeLabel(session.mode, dict)} · ${dateStr}`,
     88,
     258,
   )
 
-  // 2×3 Metric cells in Warm-Ivory panel on dark surface
+  // 2×3 Metric cells in V2 elevated surface hairline grid with exact semantic colors
   const cells = [
     {
       label: dict.validRepsLabel,
       value: String(session.metrics.validReps),
-      color: '#48C78E',
+      color: '#4F7947',
     },
     {
       label: dict.rejectedLabel,
       value: String(session.metrics.invalidReps),
-      color: '#FF8594',
+      color: session.metrics.invalidReps > 0 ? '#A64E45' : '#1C261E',
     },
     {
       label: dict.unscoredLabel,
       value: String(session.metrics.unscoredCount),
-      color: '#94B8DC',
+      color: '#98631F',
     },
     {
       label: dict.elapsedLabel,
       value: formatClock(session.workoutDurationMs),
-      color: '#FAF9F6',
+      color: '#2D7772',
     },
     {
       label: dict.avgValidDurLabel,
       value: formatSeconds(session.metrics.avgValidDurationMs),
-      color: '#FAF9F6',
+      color: '#2D7772',
     },
     {
       label: dict.consistencyLabel,
@@ -233,7 +231,7 @@ export async function exportScorecardPng({
         session.metrics.tempoConsistencyPct !== null
           ? `${session.metrics.tempoConsistencyPct}%`
           : '—',
-      color: '#F6977D',
+      color: '#98631F',
     },
   ]
 
@@ -247,45 +245,45 @@ export async function exportScorecardPng({
     const cx = gridX + col * (cellW + 16)
     const cy = gridY + row * (cellH + 16)
 
-    ctx.fillStyle = '#1C2230'
-    roundRect(ctx, cx, cy, cellW, cellH, 14)
+    ctx.fillStyle = '#F8FAF6'
+    roundRect(ctx, cx, cy, cellW, cellH, 4)
     ctx.fill()
-    ctx.strokeStyle = '#29303D'
+    ctx.strokeStyle = '#D0D9CD'
     ctx.lineWidth = 1.5
     ctx.stroke()
 
-    ctx.fillStyle = '#8B93A0'
-    ctx.font = `600 16px ${fontStack}`
+    ctx.fillStyle = '#59665C'
+    ctx.font = `500 16px ${fontStack}`
     ctx.fillText(cell.label, cx + 22, cy + 36)
 
     ctx.fillStyle = cell.color
-    ctx.font = `800 42px ${fontStack}`
+    ctx.font = `700 42px ${fontStack}`
     ctx.fillText(cell.value, cx + 22, cy + 88)
   })
 
-  // Optional earned highlight pills
+  // Optional earned highlight badges (4px architectural radius, V2 soft green)
   if (highlights.length > 0) {
     let pillX = 88
     const pillY = 550
-    ctx.font = `700 15px ${fontStack}`
+    ctx.font = `600 15px ${fontStack}`
     for (const hid of highlights) {
       const label = highlightLabel(hid, dict)
       const pw = ctx.measureText(label).width + 32
       if (pillX + pw > width - 88) break
-      ctx.fillStyle = 'rgba(240, 120, 89, 0.16)'
-      roundRect(ctx, pillX, pillY, pw, 36, 18)
+      ctx.fillStyle = '#E3EEDF'
+      roundRect(ctx, pillX, pillY, pw, 36, 4)
       ctx.fill()
-      ctx.strokeStyle = 'rgba(240, 120, 89, 0.5)'
+      ctx.strokeStyle = 'rgba(79, 121, 71, 0.35)'
       ctx.lineWidth = 1.5
       ctx.stroke()
-      ctx.fillStyle = '#F6977D'
+      ctx.fillStyle = '#3F6739'
       ctx.fillText(label, pillX + 16, pillY + 23)
       pillX += pw + 12
     }
   }
 
   // Honest footer disclaimer
-  ctx.fillStyle = '#8B93A0'
+  ctx.fillStyle = '#59665C'
   ctx.font = `500 14px ${fontStack}`
   ctx.fillText(
     `${dict.provenanceMeasured} · ${dict.savedLocalBadge} · ${dict.nonMedicalNotice}`,

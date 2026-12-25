@@ -61,21 +61,21 @@ function drawPreviewSkeleton(
     if (!p1 || !p2) continue
     if ((p1.visibility ?? 1) < 0.45 || (p2.visibility ?? 1) < 0.45) continue
     ctx.lineWidth = 5.5
-    ctx.strokeStyle = 'rgba(7, 9, 13, 0.56)'
+    ctx.strokeStyle = 'rgba(17, 18, 16, 0.72)'
     ctx.beginPath()
     ctx.moveTo(p1.x * width, p1.y * height)
     ctx.lineTo(p2.x * width, p2.y * height)
     ctx.stroke()
 
     ctx.lineWidth = 3
-    ctx.strokeStyle = '#F07859'
+    ctx.strokeStyle = '#72C7BA'
     ctx.beginPath()
     ctx.moveTo(p1.x * width, p1.y * height)
     ctx.lineTo(p2.x * width, p2.y * height)
     ctx.stroke()
   }
 
-  ctx.fillStyle = '#FAF9F6'
+  ctx.fillStyle = '#F1F3EB'
   const joints = [
     BLAZEPOSE.LEFT_SHOULDER,
     BLAZEPOSE.RIGHT_SHOULDER,

@@ -469,7 +469,7 @@ export function ProgressView({
                             r={isFocused ? 5.5 : 4}
                             fill={
                               isFocused || pt.isPersonalBest
-                                ? 'var(--accent-coral)'
+                                ? 'var(--status-valid-fill)'
                                 : 'var(--chart-trend-neutral)'
                             }
                             stroke="var(--bg-surface)"

@@ -101,30 +101,37 @@ export function HomeView({
         <div className="home-hero-copy">
           <div className="home-greeting-line">
             <span className="home-greeting-text">{greeting}</span>
-            <span className="status-tag valid">
-              <IconShield size={12} />
-              <span>{dict.home.localOnlyShort}</span>
-            </span>
+            <span className="home-kicker-sep" aria-hidden="true">·</span>
+            <span className="home-local-kicker">{dict.home.localOnlyShort}</span>
             {onPlayVoiceGuide && (
-              <button
-                type="button"
-                className="chip-btn"
-                disabled={muted}
-                onClick={onPlayVoiceGuide}
-              >
-                <IconVolume size={14} />
-                <span>{dict.voiceUi.guideBtn}</span>
-              </button>
+              <>
+                <span className="home-kicker-sep" aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  className="home-voice-inline-btn"
+                  disabled={muted}
+                  onClick={onPlayVoiceGuide}
+                >
+                  <IconVolume size={14} />
+                  <span>{dict.voiceUi.guideBtn}</span>
+                </button>
+              </>
             )}
           </div>
           <h1 className="home-headline">{dict.home.headline}</h1>
           <p className="home-subtitle">{dict.home.subtitle}</p>
         </div>
+        <div className="home-hero-action">
+          <button type="button" className="home-text-link" onClick={onOpenExercises}>
+            <span>{dict.home.exploreAllExercises}</span>
+            <IconArrowRight size={16} />
+          </button>
+        </div>
       </header>
 
       <div className="home-grid">
         <section className="home-launch-column" aria-label={dict.exercisesPage.activeHeading}>
-          <article className="home-launch-card is-featured">
+          <article className="home-launch-card">
             <div className="home-launch-thumb">
               <SetupGuideSvg exerciseId="squat" variant="compact" dict={dict} />
             </div>
@@ -138,14 +145,19 @@ export function HomeView({
                 )}
               </div>
               <p className="muted-note">{dict.home.squatCardDesc}</p>
-              <button
-                type="button"
-                className="btn-primary home-launch-btn"
-                onClick={() => onStartSetup('squat')}
-              >
-                <IconCamera size={16} />
-                <span>{dict.home.startSquatCta}</span>
-              </button>
+              <div className="home-launch-cta-row">
+                <button
+                  type="button"
+                  className="btn-primary home-launch-btn"
+                  onClick={() => onStartSetup('squat')}
+                >
+                  <IconCamera size={16} />
+                  <span>{dict.home.startSquatCta}</span>
+                </button>
+                <span className="home-modes-mono tabular">
+                  {dict.modeUnlimited} · {dict.modeTimed30} · {dict.modeTimed60}
+                </span>
+              </div>
             </div>
           </article>
 
@@ -157,20 +169,25 @@ export function HomeView({
               <div className="home-launch-title-row">
                 <h2 className="home-launch-title">{dict.exerciseSitup}</h2>
                 {situpBest !== null && (
-                  <span className="status-tag bronze tabular">
+                  <span className="status-tag valid tabular">
                     {dict.home.personalBestTag}: {situpBest}
                   </span>
                 )}
               </div>
               <p className="muted-note">{dict.home.situpCardDesc}</p>
-              <button
-                type="button"
-                className="btn-secondary home-launch-btn"
-                onClick={() => onStartSetup('situp')}
-              >
-                <IconCamera size={16} />
-                <span>{dict.home.startSitupCta}</span>
-              </button>
+              <div className="home-launch-cta-row">
+                <button
+                  type="button"
+                  className="btn-bronze home-launch-btn"
+                  onClick={() => onStartSetup('situp')}
+                >
+                  <IconCamera size={16} />
+                  <span>{dict.home.startSitupCta}</span>
+                </button>
+                <span className="home-modes-mono tabular">
+                  {dict.modeUnlimited} · {dict.modeTimed30} · {dict.modeTimed60}
+                </span>
+              </div>
             </div>
           </article>
 
@@ -202,22 +219,28 @@ export function HomeView({
               <div className="home-latest-stats">
                 <div className="home-latest-stat">
                   <span>{dict.validRepsLabel}</span>
-                  <strong className="tabular">{latestSession.metrics.validReps}</strong>
+                  <strong className="tabular v2-green">{latestSession.metrics.validReps}</strong>
                 </div>
                 <div className="home-latest-stat">
                   <span className="live-reject-label">
                     <IconRejectDiamond size={10} />
                     <span>{dict.rejectedLabel}</span>
                   </span>
-                  <strong className="tabular">{latestSession.metrics.invalidReps}</strong>
+                  <strong
+                    className={`tabular ${latestSession.metrics.invalidReps > 0 ? 'v2-coral' : ''}`}
+                  >
+                    {latestSession.metrics.invalidReps}
+                  </strong>
                 </div>
                 <div className="home-latest-stat">
                   <span>{dict.elapsedLabel}</span>
-                  <strong className="tabular">{formatClock(latestSession.workoutDurationMs)}</strong>
+                  <strong className="tabular v2-teal">
+                    {formatClock(latestSession.workoutDurationMs)}
+                  </strong>
                 </div>
                 <div className="home-latest-stat">
                   <span>{dict.consistencyLabel}</span>
-                  <strong className="tabular">
+                  <strong className="tabular v2-amber">
                     {latestSession.metrics.tempoConsistencyPct !== null
                       ? `${latestSession.metrics.tempoConsistencyPct}%`
                       : '—'}

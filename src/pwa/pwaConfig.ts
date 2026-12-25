@@ -1,5 +1,5 @@
-export const OLIR_THEME_COLOR = '#0d1014'
-export const OLIR_BACKGROUND_COLOR = '#0d1014'
+export const OLIR_THEME_COLOR = '#000000'
+export const OLIR_BACKGROUND_COLOR = '#000000'
 
 export const MEDIAPIPE_CACHE_PREFIX = 'olir-mediapipe-'
 export const MEDIAPIPE_CACHE_NAME = `${MEDIAPIPE_CACHE_PREFIX}v1.5.0`

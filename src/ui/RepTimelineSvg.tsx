@@ -331,7 +331,7 @@ export function RepTimelineSvg({
 
       <div
         ref={chartWrapRef}
-        className="timeline-chart-wrap"
+        className="timeline-chart-wrap timeline-svg-well"
         onPointerLeave={(e) => {
           if (e.pointerType === 'mouse') setHoverSeq(null)
         }}
@@ -376,16 +376,16 @@ export function RepTimelineSvg({
             )
           })}
 
-          {/* Valid-rep curve */}
+          {/* Valid-rep curve (V2 Teal performance trajectory) */}
           {validPoints.length >= 2 && (
             <path
               d={validPath}
               fill="none"
-              stroke="var(--status-valid-chart)"
+              stroke="var(--chart-timeline-line)"
               strokeWidth="2.5"
               strokeLinejoin="round"
               strokeLinecap="round"
-              opacity="0.9"
+              opacity="0.95"
             />
           )}
 
@@ -638,7 +638,7 @@ export function RepTimelineSvg({
           </div>
           <div>
             <span>{dict.repDurationLabel}</span>
-            <strong className="tabular">{formatSeconds(pinnedSitup.durationMs)}</strong>
+            <strong className="tabular v2-teal">{formatSeconds(pinnedSitup.durationMs)}</strong>
           </div>
           <div>
             <span>{dict.situpRepRomLabel}</span>
@@ -662,9 +662,9 @@ export function RepTimelineSvg({
           </div>
           <div>
             <span>{dict.situpRepPeakElevationLabel}</span>
-            <strong className="tabular">
+            <strong className="tabular v2-teal">
               +{Math.round(pinnedSitup.peakTrunkElevationDeg)}°
-              <span style={{ display: 'inline', marginLeft: 4, fontSize: 11, color: '#939faf' }}>
+              <span style={{ display: 'inline', marginLeft: 4, fontSize: 11, color: 'var(--ink-muted)' }}>
                 ({dict.situpTargetLabel}{' '}
                 {pinnedSitup.evidence?.targetTrunkElevationDeg ?? 54}°)
               </span>
@@ -672,15 +672,15 @@ export function RepTimelineSvg({
           </div>
           <div>
             <span>{dict.situpRepMinHipAngleLabel}</span>
-            <strong className="tabular">{Math.round(pinnedSitup.minHipAngleDeg)}°</strong>
+            <strong className="tabular v2-blue">{Math.round(pinnedSitup.minHipAngleDeg)}°</strong>
           </div>
           <div>
             <span>{dict.situpRepSkRatioLabel}</span>
-            <strong className="tabular">{pinnedSitup.minShoulderKneeRatio.toFixed(2)}</strong>
+            <strong className="tabular v2-blue">{pinnedSitup.minShoulderKneeRatio.toFixed(2)}</strong>
           </div>
           <div>
             <span>{dict.repConfLabel}</span>
-            <strong className="tabular">
+            <strong className="tabular v2-green">
               {Math.round(pinnedSitup.meanConfidence * 100)}%
             </strong>
           </div>
@@ -834,7 +834,7 @@ export function RepTimelineSvg({
               <span>{dict.repDepthRatioLabel}</span>
               <strong className="tabular">
                 {pinned.minDescentRatio.toFixed(2)}
-                <span style={{ display: 'inline', marginLeft: 4, fontSize: 11, color: '#939faf' }}>
+                <span style={{ display: 'inline', marginLeft: 4, fontSize: 11, color: 'var(--ink-muted)' }}>
                   ({dict.evidenceTargetLabel} {evidenceView.targetDepthRatio.toFixed(2)})
                 </span>
               </strong>
@@ -872,7 +872,9 @@ export function RepTimelineSvg({
                     className="tabular"
                     style={{
                       color:
-                        pinned.outcome === RepOutcome.UNSCORED_TRACKING_LOSS ? '#4dc9ff' : '#ffb020',
+                        pinned.outcome === RepOutcome.UNSCORED_TRACKING_LOSS
+                          ? 'var(--status-info-text)'
+                          : 'var(--status-caution-text)',
                     }}
                   >
                     {formatTimestampMs(evidenceView.faultTimestampMs)}
@@ -884,22 +886,22 @@ export function RepTimelineSvg({
             <div style={{ gridColumn: '1 / -1' }}>
               <span>{dict.reasons[pinned.reasonCode]}</span>
               {evidenceView.depthQuality === DepthQuality.BORDERLINE_PARALLEL && (
-                <div className="muted-note" style={{ color: '#ffb020', marginTop: 4 }}>
+                <div className="muted-note" style={{ color: 'var(--status-caution-text)', marginTop: 4 }}>
                   {dict.borderlinePassNote}
                 </div>
               )}
               {evidenceView.depthQuality === DepthQuality.BORDERLINE_SHALLOW && (
-                <div className="muted-note" style={{ color: '#ffb020', marginTop: 4 }}>
+                <div className="muted-note" style={{ color: 'var(--status-caution-text)', marginTop: 4 }}>
                   {dict.borderlineShallowNote}
                 </div>
               )}
               {evidenceView.unscoredReason && (
-                <div className="muted-note" style={{ color: '#4dc9ff', marginTop: 4 }}>
+                <div className="muted-note" style={{ color: 'var(--status-info-text)', marginTop: 4 }}>
                   {dict.unscoredReasons[evidenceView.unscoredReason]}
                 </div>
               )}
               {pinned.tempoNote === 'FAST_TEMPO' && (
-                <div className="muted-note" style={{ color: '#4dc9ff', marginTop: 4 }}>
+                <div className="muted-note" style={{ color: 'var(--accent-blue)', marginTop: 4 }}>
                   {dict.repFastTempoNote}
                 </div>
               )}

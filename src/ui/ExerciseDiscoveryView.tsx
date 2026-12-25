@@ -42,51 +42,56 @@ export function ExerciseDiscoveryView({
 
   return (
     <div className="exercises-page">
-      <header className="page-header">
+      <header className="page-header exercises-page-header">
         <div>
           <h1 className="page-title">{e.title}</h1>
           <p className="page-subtitle">{e.subtitle}</p>
         </div>
+        <div className="exercises-header-aside">
+          <strong className="exercises-header-aside-title">{e.activeHeading}</strong>
+          <span className="muted-note">{e.activeSub}</span>
+        </div>
       </header>
 
       <section className="exercises-section" aria-label={e.activeHeading}>
-        <div className="section-head-row">
-          <div>
-            <h2 className="panel-title">{e.activeHeading}</h2>
-            <p className="muted-note">{e.activeSub}</p>
-          </div>
-        </div>
-
         <div className="protocol-grid">
           {activeProtocols.map((item) => (
             <article key={item.id} className="protocol-card">
-              <div className="protocol-card-head">
-                <h3 className="protocol-title">{item.title}</h3>
-                <span className="status-tag valid">{dict.provenanceMeasured}</span>
+              <div className="protocol-card-body">
+                <div className="protocol-card-head">
+                  <h3 className="protocol-title">{item.title}</h3>
+                  <span className="status-tag valid">{dict.provenanceMeasured}</span>
+                </div>
+
+                <SetupGuideSvg exerciseId={item.id} variant="blueprint" dict={dict} />
+
+                <p className="protocol-summary">{item.summary}</p>
+
+                <div className="protocol-table-wrap">
+                  <table className="protocol-specs-table">
+                    <tbody>
+                      <tr>
+                        <td>{e.cameraRuleLabel}</td>
+                        <td className="tabular v2-blue">{item.cameraRule}</td>
+                      </tr>
+                      <tr>
+                        <td>{e.calibrationRuleLabel}</td>
+                        <td className="tabular">{item.calibRule}</td>
+                      </tr>
+                      <tr>
+                        <td>{e.modesLabel}</td>
+                        <td className="tabular">{item.modes}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
               </div>
-
-              <SetupGuideSvg exerciseId={item.id} variant="blueprint" dict={dict} />
-
-              <p className="protocol-summary">{item.summary}</p>
-
-              <dl className="protocol-specs">
-                <div>
-                  <dt>{e.cameraRuleLabel}</dt>
-                  <dd>{item.cameraRule}</dd>
-                </div>
-                <div>
-                  <dt>{e.calibrationRuleLabel}</dt>
-                  <dd>{item.calibRule}</dd>
-                </div>
-                <div>
-                  <dt>{e.modesLabel}</dt>
-                  <dd>{item.modes}</dd>
-                </div>
-              </dl>
 
               <button
                 type="button"
-                className={item.id === 'squat' ? 'btn-primary' : 'btn-secondary'}
+                className={
+                  item.id === 'squat' ? 'btn-primary protocol-cta' : 'btn-bronze protocol-cta'
+                }
                 onClick={() => onConfigureExercise(item.id)}
               >
                 <IconCamera size={16} />

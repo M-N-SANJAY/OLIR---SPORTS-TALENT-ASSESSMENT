@@ -17,50 +17,50 @@ function baseProps(size: number, props: SVGProps<SVGSVGElement>) {
   }
 }
 
-export function BrandMarkSvg({ size = 32 }: { size?: number }) {
+export function BrandMarkSvg({ size = 36 }: { size?: number }) {
+  const showInnerArc = size > 24
+  const iconSize = Math.round(size * 0.56)
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 32 32"
-      fill="none"
+    <span
+      className="olir-brand-tile"
+      style={{ width: size, height: size }}
       aria-hidden="true"
     >
-      <rect
-        x="1"
-        y="1"
-        width="30"
-        height="30"
-        rx="8.5"
-        fill="#151923"
-        stroke="#39434D"
-        strokeWidth="1.2"
-      />
-      {/* Architectural kinetic arc + inner flame blade */}
-      <path
-        d="M9.5 22.5C9.5 16.5 13 11.2 16 8.5C19 11.2 22.5 16.5 22.5 22.5"
-        stroke="#F1EFEA"
-        strokeWidth="2.1"
-        strokeLinecap="round"
-      />
-      <path
-        d="M12.8 22.5C12.8 18.8 14.3 15.8 16 14C17.7 15.8 19.2 18.8 19.2 22.5"
-        stroke="#F07859"
-        strokeWidth="2"
-        strokeLinecap="round"
-      />
-      <line
-        x1="8.5"
-        y1="23.2"
-        x2="23.5"
-        y2="23.2"
-        stroke="#39434D"
-        strokeWidth="1.4"
-        strokeLinecap="round"
-      />
-      {/* Tiny Tamil Nadu Gopuram Gold heritage spark */}
-      <circle cx="16" cy="7.2" r="1.8" fill="#FFCC00" />
-    </svg>
+      <svg
+        width={iconSize}
+        height={iconSize}
+        viewBox="0 0 24 24"
+        fill="none"
+        aria-hidden="true"
+      >
+        <path
+          d="M12 3.75A8.25 8.25 0 1 0 20.25 12"
+          stroke="var(--logo-outer-stroke, #FFFFFF)"
+          strokeWidth={size <= 24 ? 2.2 : 1.9}
+          strokeLinecap="round"
+        />
+        {showInnerArc && (
+          <path
+            d="M12 7.4A4.6 4.6 0 1 1 7.4 12"
+            stroke="var(--logo-inner-stroke, #E3EEDF)"
+            strokeWidth={1.6}
+            strokeLinecap="round"
+          />
+        )}
+        <path
+          d="M14.75 9.25L18.75 5.25"
+          stroke="var(--logo-outer-stroke, #FFFFFF)"
+          strokeWidth={size <= 24 ? 2 : 1.7}
+          strokeLinecap="round"
+        />
+        <circle
+          cx="12"
+          cy="12"
+          r={size <= 24 ? 2.1 : 1.8}
+          fill="var(--logo-core-fill, #FFFFFF)"
+        />
+      </svg>
+    </span>
   )
 }
 

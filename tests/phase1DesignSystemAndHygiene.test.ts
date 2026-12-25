@@ -56,14 +56,16 @@ describe('Phase 1 — Design system tokens, audio manifest, bilingual SVGs & rep
     readyEngine.dispose()
   })
 
-  it('defines D3 Crimson-Rose tokens, valid-only series tokens, and 48px coarse touch targets', () => {
+  it('defines Stitch Color System V2 tokens, valid-only series tokens, and 48px coarse touch targets', () => {
     const css = readFileSync(path.join(ROOT_DIR, 'src/index.css'), 'utf8')
-    expect(css).toContain('--status-reject-fill: #e5485b;')
-    expect(css).toContain('--status-reject-fill: #c2273b;')
-    expect(css).toContain('--series-squat-valid: #f07859;')
-    expect(css).toContain('--series-situp-valid: #38c988;')
-    expect(css).toContain('--series-squat-valid: #d95c3e;')
-    expect(css).toContain('--series-situp-valid: #1f8254;')
+    expect(css).toContain('--status-reject-fill: #ef8e7b;')
+    expect(css).toContain('--status-reject-fill: #a64e45;')
+    expect(css).toContain('--status-valid-fill: #a8ca76;')
+    expect(css).toContain('--status-valid-fill: #4f7947;')
+    expect(css).toContain('--series-squat-valid: #a8ca76;')
+    expect(css).toContain('--series-situp-valid: #72c7ba;')
+    expect(css).toContain('--bg-canvas: #000000;')
+    expect(css).toContain('--bg-canvas: #f4f6f0;')
 
     const coarseIdx = css.indexOf('@media (pointer: coarse)')
     expect(coarseIdx).toBeGreaterThan(-1)

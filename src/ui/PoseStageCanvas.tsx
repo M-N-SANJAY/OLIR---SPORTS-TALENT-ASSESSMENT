@@ -83,17 +83,17 @@ function drawOverlay(
 
   const accent =
     phase === SquatPhase.BOTTOM_VALIDATED || phase === SitupPhase.TOP_VALIDATED
-      ? '#38C988'
+      ? '#A8CA76'
       : phase === SquatPhase.READY_STANDING || phase === SitupPhase.READY_SUPINE
-        ? '#F5F6F7'
+        ? '#F1F3EB'
         : phase === SquatPhase.PAUSED_UNCERTAIN || phase === SitupPhase.PAUSED_UNCERTAIN
-          ? '#7EA8D1'
+          ? '#E9B65F'
           : phase === SquatPhase.UNREADY ||
               phase === SquatPhase.CALIBRATING ||
               phase === SitupPhase.WAITING_READINESS ||
               phase === SitupPhase.SUPINE_CALIBRATING
-            ? '#E9A36F'
-            : '#F07859'
+            ? '#E9B65F'
+            : '#72C7BA'
 
   const baseWidth = Math.max(2.6, width / 205)
   ctx.lineCap = 'round'
@@ -119,15 +119,15 @@ function drawOverlay(
       (isLeftActiveEdge && (activeLeg === 'L' || activeLeg === 'BOTH')) ||
       (isRightActiveEdge && (activeLeg === 'R' || activeLeg === 'BOTH'))
 
-    // Subtle dark outer halo for crisp legibility against bright walls or outdoor skies.
-    ctx.strokeStyle = 'rgba(7, 9, 13, 0.56)'
+    // Subtle neutral dark outer halo for crisp legibility.
+    ctx.strokeStyle = 'rgba(17, 18, 16, 0.72)'
     ctx.lineWidth = baseWidth + 2.6
     ctx.beginPath()
     ctx.moveTo(a.x * width, a.y * height)
     ctx.lineTo(b.x * width, b.y * height)
     ctx.stroke()
 
-    ctx.strokeStyle = highlighted ? accent : 'rgba(245, 246, 247, 0.88)'
+    ctx.strokeStyle = highlighted ? accent : 'rgba(241, 243, 235, 0.9)'
     ctx.lineWidth = baseWidth
     ctx.beginPath()
     ctx.moveTo(a.x * width, a.y * height)
@@ -142,25 +142,25 @@ function drawOverlay(
     const vis = p.visibility ?? 1
     ctx.beginPath()
     ctx.arc(p.x * width, p.y * height, jointR + 1.2, 0, Math.PI * 2)
-    ctx.fillStyle = 'rgba(245, 246, 247, 0.92)'
+    ctx.fillStyle = 'rgba(241, 243, 235, 0.92)'
     ctx.fill()
 
     ctx.beginPath()
     ctx.arc(p.x * width, p.y * height, jointR - 0.3, 0, Math.PI * 2)
-    ctx.fillStyle = vis >= 0.55 ? accent : '#E5485B'
+    ctx.fillStyle = vis >= 0.55 ? accent : '#EF8E7B'
     ctx.fill()
   }
 
-  // Firefly-inspired right-edge rounded vertical ROM capsule.
+  // Right-edge architectural vertical ROM bar.
   const barW = Math.max(10, Math.round(width * 0.02))
   const barH = Math.round(height * 0.36)
   const barX = width - barW - 14
   const barY = Math.round((height - barH) / 2)
 
-  ctx.fillStyle = 'rgba(9, 11, 16, 0.6)'
-  drawRoundedPill(ctx, barX, barY, barW, barH, barW / 2)
+  ctx.fillStyle = 'rgba(17, 18, 16, 0.86)'
+  drawRoundedPill(ctx, barX, barY, barW, barH, 3)
   ctx.fill()
-  ctx.strokeStyle = 'rgba(241, 239, 234, 0.22)'
+  ctx.strokeStyle = '#383b34'
   ctx.lineWidth = 1
   ctx.stroke()
 
@@ -173,8 +173,8 @@ function drawOverlay(
     const fillW = barW - innerPad * 2
     const fillY = barY + barH - innerPad - fillH
 
-    ctx.fillStyle = clamped >= 0.96 ? '#38C988' : clamped >= 0.5 ? '#F07859' : '#E9A36F'
-    drawRoundedPill(ctx, fillX, fillY, fillW, fillH, fillW / 2)
+    ctx.fillStyle = clamped >= 0.96 ? '#A8CA76' : clamped >= 0.5 ? '#72C7BA' : '#E9B65F'
+    drawRoundedPill(ctx, fillX, fillY, fillW, fillH, 2)
     ctx.fill()
   }
 }

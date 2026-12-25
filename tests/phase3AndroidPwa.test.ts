@@ -209,8 +209,8 @@ describe('Phase 3 — Manifest, branding icons & viewport configuration', () => 
     })
 
     const faviconSvg = readFileSync(path.join(ROOT_DIR, 'public/favicon.svg'), 'utf8')
-    expect(faviconSvg).toContain('#0d1014')
-    expect(faviconSvg).toContain('#c8ff2e')
+    expect(faviconSvg).toContain('#4f7947')
+    expect(faviconSvg).toContain('#ffffff')
     expect(faviconSvg).toContain('aria-label="OLIR"')
     expect(faviconSvg).not.toContain('863bff') // Old Vite starter icon gone
 
@@ -220,7 +220,7 @@ describe('Phase 3 — Manifest, branding icons & viewport configuration', () => 
     expect(html).toContain('viewport-fit=cover')
     expect(html).not.toContain('user-scalable=no')
     expect(html).toContain('apple-touch-icon-180x180.png')
-    expect(html).toContain('theme-color" content="#0d1014"')
+    expect(html).toContain('theme-color" content="#000000"')
   })
 })
 

@@ -6,8 +6,12 @@ import { deflateSync } from 'node:zlib'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const publicDir = path.resolve(__dirname, '..', 'public')
 
-const BG_COLOR = [0x0d, 0x10, 0x14] // #0d1014
-const LIME_COLOR = [0xc8, 0xff, 0x2e] // #c8ff2e
+// Stitch OLIR Color System V2 Brand Logo tokens (Light primary + Dark maskable outer ground)
+const MASKABLE_BG = [0x17, 0x1d, 0x18] // #171d18 (deep organic forest-slate)
+const OLIVE_TILE = [0x4f, 0x79, 0x47] // #4f7947 (brand olive green tile)
+const OLIVE_BORDER = [0x3f, 0x67, 0x39] // #3f6739 (1px architectural hover/border green)
+const OUTER_WHITE = [0xff, 0xff, 0xff] // #ffffff (outer 270° arc, diagonal ray, core dot)
+const INNER_SOFT = [0xe3, 0xee, 0xdf] // #e3eedf (inner counter-arc)
 
 // Precomputed CRC-32 table for standard PNG chunk checksums.
 const CRC_TABLE = new Uint32Array(256)
@@ -42,7 +46,7 @@ function encodeRgbaPng(width, height, rgba) {
   const raw = Buffer.alloc((stride + 1) * height)
   for (let y = 0; y < height; y += 1) {
     const rowStart = y * (stride + 1)
-    raw[rowStart] = 0 // Filter type 0 (None)
+    raw[rowStart] = 0
     rgba.copy(raw, rowStart + 1, y * stride, y * stride + stride)
   }
   const compressed = deflateSync(raw, { level: 9 })
@@ -51,11 +55,11 @@ function encodeRgbaPng(width, height, rgba) {
   const ihdr = Buffer.alloc(13)
   ihdr.writeUInt32BE(width, 0)
   ihdr.writeUInt32BE(height, 4)
-  ihdr[8] = 8 // bit depth
-  ihdr[9] = 6 // color type: RGBA
-  ihdr[10] = 0 // compression
-  ihdr[11] = 0 // filter
-  ihdr[12] = 0 // interlace
+  ihdr[8] = 8
+  ihdr[9] = 6
+  ihdr[10] = 0
+  ihdr[11] = 0
+  ihdr[12] = 0
 
   return Buffer.concat([
     signature,
@@ -75,6 +79,15 @@ function sdRoundedRect(px, py, cx, cy, halfW, halfH, radius) {
   )
 }
 
+function sdSegment(px, py, ax, ay, bx, by) {
+  const pax = px - ax
+  const pay = py - ay
+  const bax = bx - ax
+  const bay = by - ay
+  const h = Math.max(0, Math.min(1, (pax * bax + pay * bay) / (bax * bax + bay * bay)))
+  return Math.hypot(pax - bax * h, pay - bay * h)
+}
+
 function blendColor(dstR, dstG, dstB, dstA, srcR, srcG, srcB, srcA) {
   const a = srcA + dstA * (1 - srcA)
   if (a <= 0) return [0, 0, 0, 0]
@@ -87,8 +100,12 @@ function blendColor(dstR, dstG, dstB, dstA, srcR, srcG, srcB, srcA) {
 }
 
 /**
- * Evaluates a single normalized coordinate u, v in [0, 1] for the OLIR
- * geometric beacon/aperture mark (no font dependency across platforms).
+ * Evaluates a single normalized coordinate u, v in [0, 1] for the approved
+ * Stitch OLIR geometric aperture mark (viewBox 0 0 24 24):
+ * - Outer 270° arc: M12 3.75 A8.25 8.25 0 1 0 20.25 12 (stroke #E9E8EE, sw 1.9)
+ * - Inner counter-arc: M12 7.4 A4.6 4.6 0 1 1 7.4 12 (stroke #A59FA1, sw 1.6)
+ * - Diagonal ray: M14.75 9.25 L18.75 5.25 (stroke #E9E8EE, sw 1.7)
+ * - Core dot: cx=12, cy=12, r=1.8 (fill #E9E8EE)
  */
 function sampleOlirIcon(u, v, maskable) {
   let r = 0
@@ -97,79 +114,73 @@ function sampleOlirIcon(u, v, maskable) {
   let a = 0
 
   if (maskable) {
-    // Full-bleed solid charcoal background for W3C maskable icons.
-    r = BG_COLOR[0]
-    g = BG_COLOR[1]
-    b = BG_COLOR[2]
-    a = 1
+    // Full-bleed solid deep forest-slate background for W3C maskable safe-zone icons.
+    ;[r, g, b, a] = [MASKABLE_BG[0], MASKABLE_BG[1], MASKABLE_BG[2], 1]
+    const dInnerTile = sdRoundedRect(u, v, 0.5, 0.5, 0.36, 0.36, 0.08)
+    if (dInnerTile <= 0) {
+      ;[r, g, b, a] = [OLIVE_TILE[0], OLIVE_TILE[1], OLIVE_TILE[2], 1]
+      if (dInnerTile >= -0.016) {
+        ;[r, g, b, a] = blendColor(r, g, b, a, OLIVE_BORDER[0], OLIVE_BORDER[1], OLIVE_BORDER[2], 1)
+      }
+    }
   } else {
-    // Rounded-square dark badge filling the 64x64 viewBox cleanly.
-    const dTile = sdRoundedRect(u, v, 0.5, 0.5, 0.48, 0.48, 0.21)
+    // Architectural Olive-Green square tile with crisp border.
+    const dTile = sdRoundedRect(u, v, 0.5, 0.5, 0.48, 0.48, 0.11)
     if (dTile <= 0) {
-      r = BG_COLOR[0]
-      g = BG_COLOR[1]
-      b = BG_COLOR[2]
-      a = 1
-
-      // Subtle lime inner border ring matching the SVG favicon.
-      const ringDist = Math.abs(dTile + 0.025) - 0.012
-      if (ringDist <= 0) {
-        ;[r, g, b, a] = blendColor(r, g, b, a, LIME_COLOR[0], LIME_COLOR[1], LIME_COLOR[2], 0.36)
+      ;[r, g, b, a] = [OLIVE_TILE[0], OLIVE_TILE[1], OLIVE_TILE[2], 1]
+      if (dTile >= -0.022) {
+        ;[r, g, b, a] = blendColor(r, g, b, a, OLIVE_BORDER[0], OLIVE_BORDER[1], OLIVE_BORDER[2], 1)
       }
     }
   }
 
   if (a === 0) return [0, 0, 0, 0]
 
-  // Scale emblem strictly inside central 80% safe zone (radius <= 0.36) for maskable.
-  const scale = maskable ? 0.68 : 0.92
-  const x = (u - 0.5) / scale
-  const y = (v - 0.5) / scale
+  // Map u, v into the 24×24 SVG coordinate space inside the brand tile.
+  const tileSpan = maskable ? 0.44 : 0.62
+  const gx = 12 + ((u - 0.5) / tileSpan) * 24
+  const gy = 12 + ((v - 0.5) / tileSpan) * 24
 
-  // Subtle dark-lime radial glow halo behind the aperture mark.
-  const distCenter = Math.hypot(x, y)
-  if (distCenter < 0.42) {
-    const glow = (1 - distCenter / 0.42) * 0.14
-    ;[r, g, b, a] = blendColor(r, g, b, a, LIME_COLOR[0], LIME_COLOR[1], LIME_COLOR[2], glow)
+  const dx = gx - 12
+  const dy = gy - 12
+  const dist = Math.hypot(dx, dy)
+
+  // Outer 270° arc: from (12, 3.75) CCW to (20.25, 12) => gap strictly in top-right quadrant (dx > 0 && dy < 0).
+  const outerR = 8.25
+  const outerHalf = 0.95
+  const inOuterArc = !(dx > 0 && dy < 0) && Math.abs(dist - outerR) <= outerHalf
+  const outerCapTop = Math.hypot(gx - 12, gy - 3.75) <= outerHalf
+  const outerCapRight = Math.hypot(gx - 20.25, gy - 12) <= outerHalf
+  if (inOuterArc || outerCapTop || outerCapRight) {
+    ;[r, g, b, a] = blendColor(r, g, b, a, OUTER_WHITE[0], OUTER_WHITE[1], OUTER_WHITE[2], 1)
   }
 
-  // Outer electric-lime athletic beacon ring with crisp open top aperture gap.
-  const ringR = 0.255
-  const ringHalfThick = 0.052
-  const notchHalfAngle = 0.56
-  const inRingBand = Math.abs(distCenter - ringR) <= ringHalfThick
-  const angle = Math.atan2(y, x) // -PI..PI, top is -PI/2
-  const inTopNotch = Math.abs(angle + Math.PI / 2) < notchHalfAngle && y < 0
-  if (inRingBand && !inTopNotch) {
-    ;[r, g, b, a] = blendColor(r, g, b, a, LIME_COLOR[0], LIME_COLOR[1], LIME_COLOR[2], 1)
+  // Inner counter-arc: from (12, 7.4) CW to (7.4, 12) => drawn everywhere EXCEPT top-left quadrant (dx < 0 && dy < 0).
+  const innerR = 4.6
+  const innerHalf = 0.8
+  const inInnerArc = !(dx < 0 && dy < 0) && Math.abs(dist - innerR) <= innerHalf
+  const innerCapTop = Math.hypot(gx - 12, gy - 7.4) <= innerHalf
+  const innerCapLeft = Math.hypot(gx - 7.4, gy - 12) <= innerHalf
+  if (inInnerArc || innerCapTop || innerCapLeft) {
+    ;[r, g, b, a] = blendColor(r, g, b, a, INNER_SOFT[0], INNER_SOFT[1], INNER_SOFT[2], 1)
   }
 
-  // Rounded caps on the top aperture gap.
-  const capAngle = -Math.PI / 2 + notchHalfAngle
-  const capL = Math.hypot(x - Math.cos(-Math.PI - capAngle) * ringR, y - Math.sin(-Math.PI - capAngle) * ringR)
-  const capR = Math.hypot(x - Math.cos(capAngle) * ringR, y - Math.sin(capAngle) * ringR)
-  if (capL <= ringHalfThick || capR <= ringHalfThick) {
-    ;[r, g, b, a] = blendColor(r, g, b, a, LIME_COLOR[0], LIME_COLOR[1], LIME_COLOR[2], 1)
+  // Diagonal precision ray: (14.75, 9.25) -> (18.75, 5.25), rounded caps, strokeWidth 1.7.
+  const dRay = sdSegment(gx, gy, 14.75, 9.25, 18.75, 5.25)
+  if (dRay <= 0.85) {
+    ;[r, g, b, a] = blendColor(r, g, b, a, OUTER_WHITE[0], OUTER_WHITE[1], OUTER_WHITE[2], 1)
   }
 
-  // Rising inner spark diamond / core representing ஒளிர் ("radiance / shine").
-  const sparkY = y + 0.015
-  const diamond = Math.abs(x) * 1.18 + Math.abs(sparkY) * 0.92
-  if (diamond <= 0.118) {
-    ;[r, g, b, a] = blendColor(r, g, b, a, LIME_COLOR[0], LIME_COLOR[1], LIME_COLOR[2], 1)
-  }
-
-  // Small radiant apex dot cleanly framed inside the top aperture notch.
-  const apexDist = Math.hypot(x, y + 0.27)
-  if (apexDist <= 0.044) {
-    ;[r, g, b, a] = blendColor(r, g, b, a, LIME_COLOR[0], LIME_COLOR[1], LIME_COLOR[2], 1)
+  // Center core dot: cx=12, cy=12, r=1.8.
+  if (dist <= 1.8) {
+    ;[r, g, b, a] = blendColor(r, g, b, a, OUTER_WHITE[0], OUTER_WHITE[1], OUTER_WHITE[2], 1)
   }
 
   return [r, g, b, a]
 }
 
 function renderIconPng(size, maskable) {
-  const samples = 4 // 4x4 supersampled anti-aliasing
+  const samples = 4
   const inv = 1 / samples
   const invArea = inv * inv
   const rgba = Buffer.alloc(size * size * 4)
@@ -209,11 +220,13 @@ function renderIconPng(size, maskable) {
 
 function buildFaviconSvg() {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="OLIR">
-  <rect x="2" y="2" width="60" height="60" rx="14" fill="#0d1014" stroke="#c8ff2e" stroke-opacity="0.38" stroke-width="2" />
-  <circle cx="32" cy="32" r="21" fill="#c8ff2e" fill-opacity="0.08" />
-  <path d="M23.9 19.1A15.2 15.2 0 1 0 40.1 19.1" fill="none" stroke="#c8ff2e" stroke-width="6" stroke-linecap="round" />
-  <polygon points="32,23.6 38.2,31.1 32,38.6 25.8,31.1" fill="#c8ff2e" />
-  <circle cx="32" cy="16.1" r="2.6" fill="#c8ff2e" />
+  <rect x="2" y="2" width="60" height="60" rx="8" fill="#4f7947" stroke="#3f6739" stroke-width="2" />
+  <g transform="translate(12 12) scale(1.6667)">
+    <path d="M12 3.75A8.25 8.25 0 1 0 20.25 12" fill="none" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round" />
+    <path d="M12 7.4A4.6 4.6 0 1 1 7.4 12" fill="none" stroke="#e3eedf" stroke-width="1.6" stroke-linecap="round" />
+    <path d="M14.75 9.25L18.75 5.25" fill="none" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round" />
+    <circle cx="12" cy="12" r="1.8" fill="#ffffff" />
+  </g>
 </svg>
 `
 }

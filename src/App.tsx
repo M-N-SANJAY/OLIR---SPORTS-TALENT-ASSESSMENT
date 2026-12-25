@@ -359,7 +359,7 @@ export default function App() {
     }
     const meta = document.querySelector('meta[name="theme-color"]')
     if (meta) {
-      meta.setAttribute('content', theme === 'light' ? '#f1efea' : '#0d1017')
+      meta.setAttribute('content', theme === 'light' ? '#f4f6f0' : '#000000')
     }
   }, [theme])
 
@@ -1504,7 +1504,7 @@ export default function App() {
               onClick={() => navigate({ name: 'home' })}
               aria-label={dict.nav.home}
             >
-              <BrandMarkSvg size={32} />
+              <BrandMarkSvg size={36} />
               <div className="brand-text">
                 <span className="brand-title">{dict.brandName}</span>
                 <span className="brand-sub">{dict.brandSubtitle}</span>

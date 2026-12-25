@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import type { ExerciseId } from '../exercises/contract'
 import type { TranslationDictionary } from '../i18n/types'
 
@@ -8,157 +9,7 @@ interface SetupGuideSvgProps {
 }
 
 const SVG_FONT = 'Anek Tamil Variable, Anek Latin Variable, sans-serif'
-
-function SquatUnifiedBlueprint({ labels }: { labels: TranslationDictionary['demoSvg'] }) {
-  return (
-    <svg
-      className="demo-unified-svg"
-      width="520"
-      height="186"
-      viewBox="0 0 520 186"
-      role="img"
-      aria-label={labels.squatAria}
-    >
-      <defs>
-        <linearGradient id="olirConeGrad" x1="0%" y1="50%" x2="100%" y2="50%">
-          <stop offset="0%" stopColor="#F07859" stopOpacity="0.24" />
-          <stop offset="100%" stopColor="#F07859" stopOpacity="0" />
-        </linearGradient>
-      </defs>
-
-      <rect x="0" y="0" width="520" height="186" fill="var(--demo-bg)" />
-
-      {/* Subtle architectural floor baseline */}
-      <line x1="20" y1="150" x2="500" y2="150" stroke="var(--demo-line)" strokeWidth="1.4" />
-      {/* Center divider */}
-      <line x1="258" y1="18" x2="258" y2="164" stroke="var(--demo-line)" strokeWidth="1" strokeDasharray="3 5" opacity="0.7" />
-      <path d="M254 90 L264 90 M261 85 L266 90 L261 95" stroke="#B8A58B" strokeWidth="1.4" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-
-      {/* PHASE 01: CALIBRATED START */}
-      <text x="24" y="26" fill="#B8A58B" fontSize="9.5" fontWeight="700" fontFamily={SVG_FONT}>
-        {labels.squatStartTag}
-      </text>
-      {/* Camera silhouette */}
-      <polygon points="62,74 176,34 176,150 62,92" fill="url(#olirConeGrad)" />
-      <rect x="34" y="72" width="26" height="20" rx="4" fill="#1E2430" stroke="#F07859" strokeWidth="1.5" />
-      <polygon points="60,78 70,72 70,92 60,86" fill="#E9A36F" opacity="0.92" />
-      {/* Distance label */}
-      <line x1="68" y1="164" x2="178" y2="164" stroke="var(--demo-muted)" strokeWidth="1" />
-      <text x="123" y="176" textAnchor="middle" fill="var(--demo-muted)" fontSize="9" fontFamily={SVG_FONT}>
-        {labels.squatDistTag}
-      </text>
-      {/* Upright figure */}
-      <circle cx="182" cy="48" r="9.5" fill="var(--demo-figure)" />
-      <line x1="182" y1="58" x2="182" y2="96" stroke="var(--demo-figure)" strokeWidth="5.2" strokeLinecap="round" />
-      <line x1="182" y1="68" x2="164" y2="86" stroke="#9EA5B1" strokeWidth="3.4" strokeLinecap="round" />
-      <line x1="182" y1="96" x2="180" y2="122" stroke="#E9A36F" strokeWidth="4.6" strokeLinecap="round" />
-      <line x1="180" y1="122" x2="182" y2="147" stroke="#E9A36F" strokeWidth="4.6" strokeLinecap="round" />
-      <line x1="182" y1="147" x2="195" y2="147" stroke="var(--demo-figure)" strokeWidth="3.6" strokeLinecap="round" />
-      <circle cx="182" cy="96" r="3.6" fill="#10141C" stroke="#E9A36F" strokeWidth="1.8" />
-      <text x="182" y="30" textAnchor="middle" fill="#E9A36F" fontSize="9" fontWeight="700" fontFamily={SVG_FONT}>
-        {labels.squatHoldTag}
-      </text>
-
-      {/* PHASE 02: VALIDATED TARGET */}
-      <text x="278" y="26" fill="#66CFA0" fontSize="9.5" fontWeight="700" fontFamily={SVG_FONT}>
-        {labels.squatTargetTag}
-      </text>
-      {/* Shallow rejected reference */}
-      <line x1="278" y1="84" x2="438" y2="84" stroke="#E5485B" strokeWidth="1.2" strokeDasharray="4 4" opacity="0.88" />
-      <text x="278" y="75" fill="#FF8594" fontSize="8.2" fontWeight="600" fontFamily={SVG_FONT}>
-        {labels.squatShallowTag}
-      </text>
-      {/* Parallel accepted line */}
-      <line x1="278" y1="108" x2="452" y2="108" stroke="#38C988" strokeWidth="1.5" strokeDasharray="4 3" opacity="0.92" />
-      <text x="278" y="122" fill="#66CFA0" fontSize="8.4" fontWeight="700" fontFamily={SVG_FONT}>
-        {labels.squatParallelTag}
-      </text>
-      {/* Squatted figure */}
-      <circle cx="386" cy="58" r="9.5" fill="var(--demo-figure)" />
-      <line x1="384" y1="68" x2="404" y2="107" stroke="var(--demo-figure)" strokeWidth="5.2" strokeLinecap="round" />
-      <line x1="389" y1="74" x2="365" y2="79" stroke="#9EA5B1" strokeWidth="3.4" strokeLinecap="round" />
-      <line x1="404" y1="107" x2="364" y2="108" stroke="#38C988" strokeWidth="5" strokeLinecap="round" />
-      <line x1="364" y1="108" x2="375" y2="147" stroke="#38C988" strokeWidth="4.8" strokeLinecap="round" />
-      <line x1="375" y1="147" x2="391" y2="147" stroke="var(--demo-figure)" strokeWidth="3.6" strokeLinecap="round" />
-      <circle cx="404" cy="107" r="4" fill="#10141C" stroke="#F07859" strokeWidth="2" />
-      <circle cx="364" cy="108" r="4" fill="#10141C" stroke="#38C988" strokeWidth="2" />
-      {/* Vertical motion cue */}
-      <path d="M466 64 L466 108" stroke="#F07859" strokeWidth="1.6" strokeLinecap="round" />
-      <polygon points="466,114 461,105 471,105" fill="#F07859" />
-      <text x="392" y="176" textAnchor="middle" fill="var(--demo-muted)" fontSize="9" fontFamily={SVG_FONT}>
-        {labels.squatBottomCue}
-      </text>
-    </svg>
-  )
-}
-
-function SitupUnifiedBlueprint({ labels }: { labels: TranslationDictionary['demoSvg'] }) {
-  return (
-    <svg
-      className="demo-unified-svg"
-      width="520"
-      height="186"
-      viewBox="0 0 520 186"
-      role="img"
-      aria-label={labels.situpAria}
-    >
-      <defs>
-        <linearGradient id="olirSitupCone" x1="0%" y1="50%" x2="100%" y2="50%">
-          <stop offset="0%" stopColor="#F07859" stopOpacity="0.24" />
-          <stop offset="100%" stopColor="#F07859" stopOpacity="0" />
-        </linearGradient>
-      </defs>
-
-      <rect x="0" y="0" width="520" height="186" fill="var(--demo-bg)" />
-      <line x1="20" y1="142" x2="500" y2="142" stroke="var(--demo-line)" strokeWidth="1.4" />
-      <line x1="258" y1="18" x2="258" y2="164" stroke="var(--demo-line)" strokeWidth="1" strokeDasharray="3 5" opacity="0.7" />
-      <path d="M254 90 L264 90 M261 85 L266 90 L261 95" stroke="#B8A58B" strokeWidth="1.4" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-
-      {/* PHASE 01: SUPINE START */}
-      <text x="24" y="26" fill="#B8A58B" fontSize="9.5" fontWeight="700" fontFamily={SVG_FONT}>
-        {labels.situpStartTag}
-      </text>
-      <polygon points="56,114 218,76 218,144 56,130" fill="url(#olirSitupCone)" />
-      <rect x="30" y="112" width="24" height="19" rx="4" fill="#1E2430" stroke="#F07859" strokeWidth="1.5" />
-      <polygon points="54,118 64,112 64,131 54,125" fill="#E9A36F" opacity="0.92" />
-      {/* Athlete lying supine */}
-      <circle cx="96" cy="128" r="8.5" fill="var(--demo-figure)" />
-      <line x1="105" y1="133" x2="152" y2="136" stroke="var(--demo-figure)" strokeWidth="5" strokeLinecap="round" />
-      <line x1="152" y1="136" x2="180" y2="96" stroke="#E9A36F" strokeWidth="4.6" strokeLinecap="round" />
-      <line x1="180" y1="96" x2="208" y2="138" stroke="#E9A36F" strokeWidth="4.6" strokeLinecap="round" />
-      <line x1="208" y1="138" x2="222" y2="138" stroke="var(--demo-figure)" strokeWidth="3.6" strokeLinecap="round" />
-      <circle cx="152" cy="136" r="3.6" fill="#10141C" stroke="#E9A36F" strokeWidth="1.8" />
-      <text x="132" y="170" textAnchor="middle" fill="var(--demo-muted)" fontSize="9" fontFamily={SVG_FONT}>
-        {labels.situpCamTag}
-      </text>
-
-      {/* PHASE 02: TARGET RISE */}
-      <text x="278" y="26" fill="#66CFA0" fontSize="9.5" fontWeight="700" fontFamily={SVG_FONT}>
-        {labels.situpTargetTag}
-      </text>
-      {/* Flat supine ghost */}
-      <line x1="306" y1="135" x2="366" y2="135" stroke="var(--demo-muted)" strokeWidth="2.8" strokeDasharray="3 4" opacity="0.55" />
-      {/* Rise angle arc */}
-      <path d="M326 135 A 44 44 0 0 1 350 92" fill="none" stroke="#F07859" strokeWidth="1.8" strokeDasharray="3 2" />
-      <text x="308" y="96" fill="#F07859" fontSize="10.5" fontWeight="700" fontFamily={SVG_FONT}>
-        {labels.situpAngleTag}
-      </text>
-      {/* Curled torso */}
-      <circle cx="348" cy="74" r="8.5" fill="var(--demo-figure)" />
-      <line x1="352" y1="84" x2="368" y2="135" stroke="#38C988" strokeWidth="5.2" strokeLinecap="round" />
-      <line x1="356" y1="94" x2="380" y2="96" stroke="#9EA5B1" strokeWidth="3.4" strokeLinecap="round" />
-      <line x1="368" y1="135" x2="400" y2="96" stroke="#38C988" strokeWidth="4.6" strokeLinecap="round" />
-      <line x1="400" y1="96" x2="428" y2="138" stroke="#38C988" strokeWidth="4.6" strokeLinecap="round" />
-      <line x1="428" y1="138" x2="442" y2="138" stroke="var(--demo-figure)" strokeWidth="3.6" strokeLinecap="round" />
-      {/* Grounded contact markers */}
-      <line x1="358" y1="147" x2="378" y2="147" stroke="#38C988" strokeWidth="2.5" strokeLinecap="round" />
-      <line x1="424" y1="147" x2="446" y2="147" stroke="#38C988" strokeWidth="2.5" strokeLinecap="round" />
-      <text x="392" y="170" textAnchor="middle" fill="var(--demo-muted)" fontSize="9" fontFamily={SVG_FONT}>
-        {labels.situpBottomCue}
-      </text>
-    </svg>
-  )
-}
+const MONO_FONT = "'Spline Sans Mono', ui-monospace, 'Cascadia Mono', 'SFMono-Regular', monospace"
 
 const DEFAULT_SVG_LABELS: TranslationDictionary['demoSvg'] = {
   squatStartTag: '01 · START',
@@ -183,6 +34,471 @@ const DEFAULT_SVG_LABELS: TranslationDictionary['demoSvg'] = {
   pipSitupAria: 'Sit-up target form reference',
 }
 
+function ease(t: number): number {
+  return 0.5 * (1 - Math.cos(Math.PI * t))
+}
+
+function cyclePhase(u: number): number {
+  if (u < 0.14) return 0
+  if (u < 0.46) return ease((u - 0.14) / 0.32)
+  if (u < 0.62) return 1
+  if (u < 0.9) return 1 - ease((u - 0.62) / 0.28)
+  return 0
+}
+
+function fmt(n: number): string {
+  return n.toFixed(1)
+}
+
+function setJoint(group: SVGGElement, name: string, x: number, y: number): void {
+  const c = group.querySelector(`[data-part="${name}"]`)
+  if (c) {
+    c.setAttribute('cx', fmt(x))
+    c.setAttribute('cy', fmt(y))
+  }
+}
+
+/**
+ * Applies the exact Stitch kinematic Squat frame (p ∈ [0, 1]) directly to SVG DOM
+ * nodes via refs for smooth 60 FPS motion with zero React re-renders per frame.
+ */
+function renderSquat(group: SVGGElement, ox: number, oy: number, s: number, p: number): void {
+  const ax = ox
+  const ay = oy - 3.5 * s
+  const shinA = ((2 + 24 * p) * Math.PI) / 180
+  const kx = ax - 23 * s * Math.sin(shinA)
+  const ky = ay - 23 * s * Math.cos(shinA)
+  const thighA = ((86 - 88 * p) * Math.PI) / 180
+  const hx = kx + 24 * s * Math.cos(thighA)
+  const hy = ky - 24 * s * Math.sin(thighA)
+  const torsoA = ((3 + 29 * p) * Math.PI) / 180
+  const sx = hx - 27 * s * Math.sin(torsoA)
+  const sy = hy - 27 * s * Math.cos(torsoA)
+  const cx = (hx + sx) * 0.5 + 2.4 * s
+  const cy = (hy + sy) * 0.5 + 1.2 * s
+  const headX = sx - 2.2 * s * Math.sin(torsoA)
+  const headY = sy - 8.2 * s
+  const armA = ((10 + 68 * p) * Math.PI) / 180
+  const ex = sx - 13 * s * Math.sin(armA)
+  const ey = sy + 13 * s * Math.cos(armA)
+  const wx = ex - 12 * s * Math.sin(armA + 0.22)
+  const wy = ey + 12 * s * Math.cos(armA + 0.22)
+
+  group
+    .querySelector('[data-part="foot"]')
+    ?.setAttribute('d', `M${fmt(ox + 3.5 * s)} ${fmt(oy)} H${fmt(ox - 9.5 * s)} M${fmt(ax)} ${fmt(ay)} L${fmt(ox + 2 * s)} ${fmt(oy)}`)
+  const leg = group.querySelector<SVGPathElement>('[data-part="leg"]')
+  if (leg) {
+    leg.setAttribute('d', `M${fmt(hx)} ${fmt(hy)} L${fmt(kx)} ${fmt(ky)} L${fmt(ax)} ${fmt(ay)}`)
+    leg.style.stroke = p > 0.88 ? 'var(--status-valid-fill)' : ''
+  }
+  group
+    .querySelector('[data-part="far-leg"]')
+    ?.setAttribute(
+      'd',
+      `M${fmt(hx + 3 * s)} ${fmt(hy - 1 * s)} L${fmt(kx + 3 * s)} ${fmt(ky - 1 * s)} L${fmt(ax + 3.5 * s)} ${fmt(ay)}`,
+    )
+  group
+    .querySelector('[data-part="torso"]')
+    ?.setAttribute('d', `M${fmt(hx)} ${fmt(hy)} Q${fmt(cx)} ${fmt(cy)} ${fmt(sx)} ${fmt(sy)}`)
+  group
+    .querySelector('[data-part="arm"]')
+    ?.setAttribute('d', `M${fmt(sx)} ${fmt(sy)} L${fmt(ex)} ${fmt(ey)} L${fmt(wx)} ${fmt(wy)}`)
+  group
+    .querySelector('[data-part="far-arm"]')
+    ?.setAttribute(
+      'd',
+      `M${fmt(sx + 2.5 * s)} ${fmt(sy - 1 * s)} L${fmt(ex + 2.5 * s)} ${fmt(ey - 1 * s)} L${fmt(wx + 2 * s)} ${fmt(wy - 1 * s)}`,
+    )
+  const hd = group.querySelector('[data-part="head"]')
+  if (hd) {
+    hd.setAttribute('cx', fmt(headX))
+    hd.setAttribute('cy', fmt(headY))
+    hd.setAttribute('transform', `rotate(${fmt(-8 - 10 * p)} ${fmt(headX)} ${fmt(headY)})`)
+  }
+  setJoint(group, 'j-ankle', ax, ay)
+  setJoint(group, 'j-knee', kx, ky)
+  setJoint(group, 'j-hip', hx, hy)
+  setJoint(group, 'j-shoulder', sx, sy)
+}
+
+/**
+ * Applies the exact Stitch kinematic Sit-up frame (p ∈ [0, 1]) directly to SVG DOM
+ * nodes via refs for smooth 60 FPS motion with zero React re-renders per frame.
+ */
+function renderSitup(group: SVGGElement, ox: number, oy: number, s: number, p: number): void {
+  const hx = ox
+  const hy = oy - 4 * s
+  const kx = ox + 18.5 * s
+  const ky = oy - 22.5 * s
+  const ax = ox + 35 * s
+  const ay = oy - 3.5 * s
+  const ang = ((4 + 58 * p) * Math.PI) / 180
+  const sx = hx - 27 * s * Math.cos(ang)
+  const sy = hy - 27 * s * Math.sin(ang)
+  const bow = 3.2 * s * Math.sin(Math.PI * p)
+  const cx = (hx + sx) * 0.5 + bow * Math.sin(ang)
+  const cy = (hy + sy) * 0.5 - bow * Math.cos(ang)
+  const headA = ang + 0.28 * p
+  const headX = sx - 7.8 * s * Math.cos(headA)
+  const headY = sy - 7.8 * s * Math.sin(headA)
+  const ex = sx + (11 * p - 2) * s
+  const ey = sy + (9 - 3 * p) * s
+  const wx = ex + (11 * p + 6) * s
+  const wy = ey - (6 + 5 * p) * s
+
+  group
+    .querySelector('[data-part="foot"]')
+    ?.setAttribute('d', `M${fmt(ax - 2 * s)} ${fmt(oy)} H${fmt(ax + 8.5 * s)} M${fmt(ax)} ${fmt(ay)} L${fmt(ax)} ${fmt(oy)}`)
+  group
+    .querySelector('[data-part="leg"]')
+    ?.setAttribute('d', `M${fmt(hx)} ${fmt(hy)} L${fmt(kx)} ${fmt(ky)} L${fmt(ax)} ${fmt(ay)}`)
+  group
+    .querySelector('[data-part="far-leg"]')
+    ?.setAttribute(
+      'd',
+      `M${fmt(hx + 2.5 * s)} ${fmt(hy - 1 * s)} L${fmt(kx + 2.5 * s)} ${fmt(ky - 1 * s)} L${fmt(ax + 2.5 * s)} ${fmt(ay)}`,
+    )
+  const torso = group.querySelector<SVGPathElement>('[data-part="torso"]')
+  if (torso) {
+    torso.setAttribute('d', `M${fmt(hx)} ${fmt(hy)} Q${fmt(cx)} ${fmt(cy)} ${fmt(sx)} ${fmt(sy)}`)
+    torso.style.stroke = p > 0.84 ? 'var(--status-valid-fill)' : ''
+  }
+  group
+    .querySelector('[data-part="arm"]')
+    ?.setAttribute('d', `M${fmt(sx)} ${fmt(sy)} L${fmt(ex)} ${fmt(ey)} L${fmt(wx)} ${fmt(wy)}`)
+  group
+    .querySelector('[data-part="far-arm"]')
+    ?.setAttribute(
+      'd',
+      `M${fmt(sx + 2 * s)} ${fmt(sy - 1.5 * s)} L${fmt(ex + 2 * s)} ${fmt(ey - 1.5 * s)} L${fmt(wx + 2 * s)} ${fmt(wy - 1.5 * s)}`,
+    )
+  const hd = group.querySelector('[data-part="head"]')
+  if (hd) {
+    hd.setAttribute('cx', fmt(headX))
+    hd.setAttribute('cy', fmt(headY))
+    hd.setAttribute('transform', `rotate(${fmt(-78 + 70 * p)} ${fmt(headX)} ${fmt(headY)})`)
+  }
+  setJoint(group, 'j-hip', hx, hy)
+  setJoint(group, 'j-knee', kx, ky)
+  setJoint(group, 'j-shoulder', sx, sy)
+}
+
+function isReducedMotionActive(): boolean {
+  if (typeof window === 'undefined') return false
+  const osReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+  const appReduced = document.documentElement?.dataset.reducedMotion === '1'
+  return osReduced || appReduced
+}
+
+function useKinematicPose(
+  ref: React.RefObject<SVGGElement | null>,
+  exerciseId: ExerciseId,
+  ox: number,
+  oy: number,
+  scale: number,
+  animated: boolean,
+  staticPhase = 0,
+): void {
+  useEffect(() => {
+    const group = ref.current
+    if (!group) return
+
+    const draw = (p: number) => {
+      if (exerciseId === 'situp') {
+        renderSitup(group, ox, oy, scale, p)
+      } else {
+        renderSquat(group, ox, oy, scale, p)
+      }
+    }
+
+    if (!animated) {
+      draw(staticPhase)
+      return
+    }
+
+    let rafId: number | null = null
+    let running = false
+    const offsetMs = exerciseId === 'situp' ? 900 : 0
+
+    const stop = () => {
+      running = false
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId)
+        rafId = null
+      }
+    }
+
+    const tick = (now: number) => {
+      if (!running) return
+      const u = ((now + offsetMs) % 3600) / 3600
+      draw(cyclePhase(u))
+      rafId = requestAnimationFrame(tick)
+    }
+
+    const syncMode = () => {
+      if (isReducedMotionActive()) {
+        stop()
+        draw(1)
+      } else if (!running) {
+        running = true
+        rafId = requestAnimationFrame(tick)
+      }
+    }
+
+    syncMode()
+
+    const mq = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+    const onMqChange = () => syncMode()
+    mq?.addEventListener?.('change', onMqChange)
+
+    const mo = new MutationObserver(syncMode)
+    mo.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-reduced-motion'],
+    })
+
+    return () => {
+      stop()
+      mq?.removeEventListener?.('change', onMqChange)
+      mo.disconnect()
+    }
+  }, [ref, exerciseId, ox, oy, scale, animated, staticPhase])
+}
+
+function AthleteFigureMarkup({ isSitup, highlightHip = true }: { isSitup: boolean; highlightHip?: boolean }) {
+  return (
+    <>
+      <path data-part="far-leg" stroke="var(--demo-far)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" fill="none" opacity="0.5" />
+      <path data-part="far-arm" stroke="var(--demo-far)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" fill="none" opacity="0.5" />
+      <path data-part="foot" stroke="var(--demo-figure)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+      <path data-part="leg" stroke="var(--demo-figure)" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+      <path data-part="torso" stroke="var(--demo-figure)" strokeWidth="3.2" strokeLinecap="round" fill="none" />
+      <path data-part="arm" stroke="var(--demo-figure)" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+      <ellipse data-part="head" rx="4.2" ry="5" fill="var(--demo-figure)" stroke="none" />
+      {!isSitup && (
+        <circle data-part="j-ankle" r="1.9" fill="var(--demo-joint-fill)" stroke="var(--demo-muted)" strokeWidth="1.2" />
+      )}
+      <circle data-part="j-knee" r="2.1" fill="var(--demo-joint-fill)" stroke="var(--demo-muted)" strokeWidth="1.2" />
+      <circle
+        data-part="j-hip"
+        r="2.2"
+        fill="var(--demo-joint-fill)"
+        stroke={highlightHip ? 'var(--status-valid-fill)' : 'var(--demo-muted)'}
+        strokeWidth="1.4"
+      />
+      <circle data-part="j-shoulder" r="2.0" fill="var(--demo-joint-fill)" stroke="var(--demo-muted)" strokeWidth="1.2" />
+    </>
+  )
+}
+
+function SquatUnifiedBlueprint({ labels }: { labels: TranslationDictionary['demoSvg'] }) {
+  const startRef = useRef<SVGGElement | null>(null)
+  const animRef = useRef<SVGGElement | null>(null)
+  useKinematicPose(startRef, 'squat', 180, 136, 1.15, false, 0)
+  useKinematicPose(animRef, 'squat', 402, 136, 1.15, true, 1)
+
+  return (
+    <svg
+      className="demo-unified-svg"
+      viewBox="0 0 520 164"
+      role="img"
+      aria-label={labels.squatAria}
+    >
+      <rect x="0" y="0" width="520" height="164" fill="var(--demo-bg)" />
+
+      {/* Labels */}
+      <text x="115" y="16" fill="var(--demo-muted)" fontFamily={MONO_FONT} fontSize="10" textAnchor="middle">
+        {labels.squatStartTag}
+      </text>
+      <text x="395" y="16" fill="var(--status-valid-text)" fontFamily={MONO_FONT} fontSize="10" textAnchor="middle">
+        {labels.squatTargetTag}
+      </text>
+
+      {/* Left Phase: Static calibrated standing reference */}
+      <rect x="28" y="76" width="22" height="16" rx="2" stroke="var(--demo-muted)" strokeWidth="1.5" fill="none" />
+      <path d="M50 80L60 76V92L50 88Z" stroke="var(--demo-muted)" strokeWidth="1.5" fill="none" />
+      <path d="M62 84L174 34M62 84L174 134" stroke="var(--demo-cone)" strokeWidth="1" strokeDasharray="3 3" opacity="0.65" />
+      <line x1="145" y1="136" x2="215" y2="136" stroke="var(--demo-line)" strokeWidth="1.1" />
+      <text x="180" y="28" fill="var(--demo-muted)" fontFamily={SVG_FONT} fontSize="9" textAnchor="middle">
+        {labels.squatHoldTag}
+      </text>
+      <g ref={startRef}>
+        <AthleteFigureMarkup isSitup={false} highlightHip={false} />
+      </g>
+      <text x="115" y="154" fill="var(--accent-blue)" fontFamily={MONO_FONT} fontSize="9" textAnchor="middle">
+        {labels.squatDistTag}
+      </text>
+
+      {/* Transition arrow */}
+      <path d="M248 84H268M264 80L268 84L264 88" stroke="var(--demo-far)" strokeWidth="1.5" fill="none" />
+
+      {/* Right Phase: Live Squat Depth Cycle */}
+      <line x1="295" y1="86" x2="465" y2="86" stroke="var(--status-reject-fill)" strokeWidth="1.2" strokeDasharray="4 3" opacity="0.85" />
+      <text x="298" y="80" fill="var(--status-reject-text)" fontFamily={SVG_FONT} fontSize="9">
+        {labels.squatShallowTag}
+      </text>
+
+      <line x1="295" y1="108" x2="465" y2="108" stroke="var(--status-valid-fill)" strokeWidth="1.3" strokeDasharray="4 3" />
+      <text x="298" y="121" fill="var(--status-valid-text)" fontFamily={SVG_FONT} fontSize="9">
+        {labels.squatParallelTag}
+      </text>
+
+      <line x1="340" y1="136" x2="465" y2="136" stroke="var(--demo-line)" strokeWidth="1.1" />
+      <g ref={animRef}>
+        <AthleteFigureMarkup isSitup={false} highlightHip />
+      </g>
+      <text x="395" y="154" fill="var(--demo-muted)" fontFamily={SVG_FONT} fontSize="9" textAnchor="middle">
+        {labels.squatBottomCue}
+      </text>
+    </svg>
+  )
+}
+
+function SitupUnifiedBlueprint({ labels }: { labels: TranslationDictionary['demoSvg'] }) {
+  const startRef = useRef<SVGGElement | null>(null)
+  const animRef = useRef<SVGGElement | null>(null)
+  useKinematicPose(startRef, 'situp', 148, 136, 1.12, false, 0)
+  useKinematicPose(animRef, 'situp', 378, 136, 1.12, true, 1)
+
+  return (
+    <svg
+      className="demo-unified-svg"
+      viewBox="0 0 520 164"
+      role="img"
+      aria-label={labels.situpAria}
+    >
+      <rect x="0" y="0" width="520" height="164" fill="var(--demo-bg)" />
+
+      <text x="125" y="16" fill="var(--demo-muted)" fontFamily={MONO_FONT} fontSize="10" textAnchor="middle">
+        {labels.situpStartTag}
+      </text>
+      <text x="395" y="16" fill="var(--status-valid-text)" fontFamily={MONO_FONT} fontSize="10" textAnchor="middle">
+        {labels.situpTargetTag}
+      </text>
+
+      {/* Left Phase: Static Supine Reference */}
+      <rect x="28" y="96" width="22" height="16" rx="2" stroke="var(--demo-muted)" strokeWidth="1.5" fill="none" />
+      <path d="M50 100L60 96V112L50 108Z" stroke="var(--demo-muted)" strokeWidth="1.5" fill="none" />
+      <path d="M62 104L188 74M62 104L188 134" stroke="var(--demo-cone)" strokeWidth="1" strokeDasharray="3 3" opacity="0.65" />
+      <line x1="88" y1="136" x2="220" y2="136" stroke="var(--demo-line)" strokeWidth="1.1" />
+      <g ref={startRef}>
+        <AthleteFigureMarkup isSitup highlightHip={false} />
+      </g>
+      <text x="135" y="154" fill="var(--accent-blue)" fontFamily={SVG_FONT} fontSize="9" textAnchor="middle">
+        {labels.situpCamTag}
+      </text>
+
+      {/* Transition arrow */}
+      <path d="M248 96H268M264 92L268 96L264 100" stroke="var(--demo-far)" strokeWidth="1.5" fill="none" />
+
+      {/* Right Phase: Live Sit-up Curl Cycle */}
+      <line x1="305" y1="136" x2="465" y2="136" stroke="var(--demo-line)" strokeWidth="1.1" />
+      <line x1="332" y1="131" x2="440" y2="131" stroke="var(--demo-far)" strokeWidth="1" strokeDasharray="3 3" opacity="0.65" />
+      <path d="M342 131A34 34 0 0 1 360 99" stroke="var(--status-valid-fill)" strokeWidth="1.3" strokeDasharray="3 2" fill="none" />
+      <text x="330" y="94" fill="var(--accent-blue)" fontFamily={MONO_FONT} fontSize="10">
+        {labels.situpAngleTag}
+      </text>
+      <g ref={animRef}>
+        <AthleteFigureMarkup isSitup highlightHip />
+      </g>
+      <line x1="370" y1="139" x2="386" y2="139" stroke="var(--status-valid-fill)" strokeWidth="2.2" />
+      <line x1="418" y1="139" x2="434" y2="139" stroke="var(--status-valid-fill)" strokeWidth="2.2" />
+      <text x="395" y="154" fill="var(--demo-muted)" fontFamily={SVG_FONT} fontSize="9" textAnchor="middle">
+        {labels.situpBottomCue}
+      </text>
+    </svg>
+  )
+}
+
+function CompactAnimatedDiagram({
+  exerciseId,
+  labels,
+}: {
+  exerciseId: ExerciseId
+  labels: TranslationDictionary['demoSvg']
+}) {
+  const isSitup = exerciseId === 'situp'
+  const animRef = useRef<SVGGElement | null>(null)
+  useKinematicPose(animRef, exerciseId, isSitup ? 108 : 130, isSitup ? 78 : 80, 0.88, true, 1)
+
+  return (
+    <div className="compact-demo-well">
+      <svg
+        viewBox="0 0 180 96"
+        className="compact-demo-svg"
+        role="img"
+        aria-label={isSitup ? labels.situpAria : labels.squatAria}
+      >
+        {isSitup ? (
+          <>
+            <rect x="14" y="54" width="20" height="14" rx="2" stroke="var(--demo-muted)" strokeWidth="1.5" fill="none" />
+            <path d="M34 58L42 54V68L34 64Z" stroke="var(--demo-muted)" strokeWidth="1.5" fill="none" />
+            <path d="M44 61L116 32M44 61L116 78" stroke="var(--demo-cone)" strokeWidth="1" strokeDasharray="3 3" opacity="0.65" />
+            <line x1="68" y1="78" x2="166" y2="78" stroke="var(--demo-line)" strokeWidth="1.1" />
+            <path d="M 80 74 A 28 28 0 0 1 92 50" stroke="var(--status-valid-fill)" strokeWidth="1.2" strokeDasharray="3 2" fill="none" opacity="0.65" />
+          </>
+        ) : (
+          <>
+            <rect x="14" y="40" width="20" height="14" rx="2" stroke="var(--demo-muted)" strokeWidth="1.5" fill="none" />
+            <path d="M34 44L42 40V54L34 50Z" stroke="var(--demo-muted)" strokeWidth="1.5" fill="none" />
+            <path d="M44 47L116 18M44 47L116 78" stroke="var(--demo-cone)" strokeWidth="1" strokeDasharray="3 3" opacity="0.65" />
+            <line x1="90" y1="80" x2="164" y2="80" stroke="var(--demo-line)" strokeWidth="1.1" />
+            <line x1="98" y1="58" x2="156" y2="58" stroke="var(--status-valid-fill)" strokeWidth="1.2" strokeDasharray="3 3" opacity="0.75" />
+          </>
+        )}
+        <g ref={animRef}>
+          <AthleteFigureMarkup isSitup={isSitup} highlightHip />
+        </g>
+      </svg>
+      <span className="compact-demo-meta tabular">
+        {isSitup ? labels.compactSitupDist : labels.compactSquatDist}
+      </span>
+    </div>
+  )
+}
+
+function PipAnimatedDiagram({
+  exerciseId,
+  labels,
+}: {
+  exerciseId: ExerciseId
+  labels: TranslationDictionary['demoSvg']
+}) {
+  const isSitup = exerciseId === 'situp'
+  const animRef = useRef<SVGGElement | null>(null)
+  useKinematicPose(animRef, exerciseId, isSitup ? 42 : 52, 66, 0.72, true, 1)
+
+  return (
+    <svg
+      width="104"
+      height="74"
+      viewBox="0 0 104 74"
+      role="img"
+      aria-label={isSitup ? labels.pipSitupAria : labels.pipSquatAria}
+    >
+      <rect x="0" y="0" width="104" height="74" fill="#151613" />
+      <line x1="12" y1="66" x2="92" y2="66" stroke="#383B34" strokeWidth="1" />
+      {!isSitup && (
+        <line x1="20" y1="48" x2="84" y2="48" stroke="#A8CA76" strokeWidth="1" strokeDasharray="2 2" opacity="0.75" />
+      )}
+      <g
+        ref={animRef}
+        style={{
+          ['--demo-figure' as string]: '#F1F1EB',
+          ['--demo-bg' as string]: '#151613',
+          ['--demo-joint-fill' as string]: '#191A18',
+          ['--demo-muted' as string]: '#B5B7AF',
+          ['--demo-far' as string]: '#858980',
+          ['--status-valid-fill' as string]: '#A8CA76',
+        }}
+      >
+        <AthleteFigureMarkup isSitup={isSitup} highlightHip />
+      </g>
+    </svg>
+  )
+}
+
 export function SetupGuideSvg({
   exerciseId = 'squat',
   variant = 'compact',
@@ -192,34 +508,7 @@ export function SetupGuideSvg({
   const labels = dict?.demoSvg ?? DEFAULT_SVG_LABELS
 
   if (variant === 'pip') {
-    return (
-      <svg
-        width="68"
-        height="50"
-        viewBox="0 0 68 50"
-        role="img"
-        aria-label={isSitup ? labels.pipSitupAria : labels.pipSquatAria}
-      >
-        <rect x="0" y="0" width="68" height="50" fill="rgba(13, 16, 23, 0.9)" />
-        <line x1="8" y1="42" x2="60" y2="42" stroke="#39434D" strokeWidth="1" />
-        {isSitup ? (
-          <>
-            <circle cx="24" cy="18" r="3.5" fill="#F1EFEA" />
-            <line x1="26" y1="22" x2="32" y2="39" stroke="#38C988" strokeWidth="2.4" strokeLinecap="round" />
-            <line x1="32" y1="39" x2="43" y2="25" stroke="#38C988" strokeWidth="2.2" strokeLinecap="round" />
-            <line x1="43" y1="25" x2="53" y2="40" stroke="#38C988" strokeWidth="2.2" strokeLinecap="round" />
-          </>
-        ) : (
-          <>
-            <line x1="14" y1="28" x2="54" y2="28" stroke="#38C988" strokeWidth="0.9" strokeDasharray="2 2" />
-            <circle cx="34" cy="11" r="3.5" fill="#F1EFEA" />
-            <line x1="33" y1="15" x2="40" y2="28" stroke="#F1EFEA" strokeWidth="2.4" strokeLinecap="round" />
-            <line x1="40" y1="28" x2="26" y2="28" stroke="#38C988" strokeWidth="2.4" strokeLinecap="round" />
-            <line x1="26" y1="28" x2="30" y2="41" stroke="#38C988" strokeWidth="2.2" strokeLinecap="round" />
-          </>
-        )}
-      </svg>
-    )
+    return <PipAnimatedDiagram exerciseId={exerciseId} labels={labels} />
   }
 
   if (variant === 'blueprint' && dict) {
@@ -229,11 +518,13 @@ export function SetupGuideSvg({
           <span className="demo-theater-title">{dict.demoSectionTitle}</span>
           <span className="status-tag">{dict.demoStaticBadge}</span>
         </div>
-        {isSitup ? (
-          <SitupUnifiedBlueprint labels={labels} />
-        ) : (
-          <SquatUnifiedBlueprint labels={labels} />
-        )}
+        <div className="demo-svg-well">
+          {isSitup ? (
+            <SitupUnifiedBlueprint labels={labels} />
+          ) : (
+            <SquatUnifiedBlueprint labels={labels} />
+          )}
+        </div>
         <div className="demo-captions-row">
           <div className="demo-caption-col">
             <span className="demo-caption-label">{dict.demoPhase1Label}</span>
@@ -252,50 +543,5 @@ export function SetupGuideSvg({
     )
   }
 
-  if (isSitup) {
-    return (
-      <svg
-        width="124"
-        height="88"
-        viewBox="0 0 220 136"
-        role="img"
-        aria-label={labels.situpAria}
-      >
-        <rect x="1" y="1" width="218" height="134" rx="10" fill="var(--demo-bg)" stroke="var(--demo-line)" />
-        <line x1="14" y1="100" x2="206" y2="100" stroke="var(--demo-line)" strokeWidth="2" />
-        <rect x="16" y="76" width="24" height="17" rx="3" fill="#1E2430" stroke="#F07859" strokeWidth="2" />
-        <polygon points="40,81 49,76 49,93 40,88" fill="#E9A36F" opacity="0.9" />
-        <circle cx="80" cy="88" r="8" fill="var(--demo-figure)" />
-        <line x1="88" y1="92" x2="128" y2="94" stroke="var(--demo-figure)" strokeWidth="5" strokeLinecap="round" />
-        <line x1="128" y1="94" x2="152" y2="62" stroke="#38C988" strokeWidth="5" strokeLinecap="round" />
-        <line x1="152" y1="62" x2="176" y2="96" stroke="#38C988" strokeWidth="5" strokeLinecap="round" />
-        <text x="110" y="122" textAnchor="middle" fill="var(--demo-muted)" fontSize="11.5" fontFamily={SVG_FONT}>
-          {labels.compactSitupDist}
-        </text>
-      </svg>
-    )
-  }
-
-  return (
-    <svg
-      width="124"
-      height="88"
-      viewBox="0 0 220 136"
-      role="img"
-      aria-label={labels.squatAria}
-    >
-      <rect x="1" y="1" width="218" height="134" rx="10" fill="var(--demo-bg)" stroke="var(--demo-line)" />
-      <line x1="14" y1="112" x2="206" y2="112" stroke="var(--demo-line)" strokeWidth="2" />
-      <rect x="18" y="54" width="24" height="18" rx="3" fill="#1E2430" stroke="#F07859" strokeWidth="2" />
-      <polygon points="42,59 52,53 52,73 42,67" fill="#E9A36F" opacity="0.9" />
-      <line x1="116" y1="80" x2="180" y2="80" stroke="#38C988" strokeWidth="2" strokeDasharray="4 3" />
-      <circle cx="152" cy="40" r="8" fill="var(--demo-figure)" />
-      <line x1="150" y1="48" x2="164" y2="80" stroke="var(--demo-figure)" strokeWidth="5" strokeLinecap="round" />
-      <line x1="164" y1="80" x2="132" y2="81" stroke="#38C988" strokeWidth="5" strokeLinecap="round" />
-      <line x1="132" y1="81" x2="140" y2="110" stroke="#38C988" strokeWidth="5" strokeLinecap="round" />
-      <text x="110" y="128" textAnchor="middle" fill="var(--demo-muted)" fontSize="11.5" fontFamily={SVG_FONT}>
-        {labels.compactSquatDist}
-      </text>
-    </svg>
-  )
+  return <CompactAnimatedDiagram exerciseId={exerciseId} labels={labels} />
 }
